@@ -7,65 +7,160 @@
  * playlist para os segmentos passarem por ele também.
  *
  * Como ligar (uma vez): criar conta grátis na Cloudflare, criar um
- * Worker com este código, copiar o endereço https://…workers.dev e
- * colar em Preferências > Reserva de vídeo no MY TV web. O endereço
- * fica só no aparelho; usuário/senha nunca vão no link público nem
- * neste código — passam só na hora de assistir, do aparelho para o
- * worker do próprio Michel e dele para a fonte.
+ * Worker com este código, definir o segredo PROXY_SECRET no Worker
+ * (Settings > Variables and Secrets), copiar o endereço
+ * https://…workers.dev e colar em Preferências > Reserva de vídeo no
+ * MY TV web. O endereço fica só no aparelho; usuário/senha nunca vão
+ * no link público nem neste código — passam só na hora de assistir, do
+ * aparelho para o worker do próprio Michel e dele para a fonte.
  *
- * Travas: só GET, só vindo da página do MY TV web (Origin/Referer) e
- * só endereços http/https. Não é um proxy aberto para o mundo.
+ * Travas: só GET/HEAD, só vindo da página do MY TV web (Origin/Referer),
+ * pedido inicial só para a fonte aprovada (gt21.eu, caminho de stream)
+ * e segmentos reescritos assinados com PROXY_SECRET (validade 6h).
+ * Não é um proxy aberto para o mundo e não guarda nada.
  */
 const ALLOWED_ORIGIN = 'https://michelrbdoliveira-blip.github.io';
+const SOURCE_HOST = 'gt21.eu';
+
+const cors = (extra) => Object.assign({
+  'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
+  'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges',
+  'Cache-Control': 'no-store'
+}, extra || {});
+
+const isPrivateHost = (host) => {
+  const h = String(host || '').toLowerCase();
+  if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return true;
+  const m = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (!m) return false;
+  const p = m.slice(1).map(Number);
+  return p[0] === 10 || p[0] === 127 || p[0] === 0 ||
+    (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
+    (p[0] === 192 && p[1] === 168) ||
+    (p[0] === 169 && p[1] === 254);
+};
+
+async function hmac(secret, text) {
+  const key = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign(
+    'HMAC', key, new TextEncoder().encode(text));
+  return [...new Uint8Array(sig)]
+    .map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const url = new URL(request.url);
-    const target = url.searchParams.get('u');
     const origin = request.headers.get('Origin') || '';
     const referer = request.headers.get('Referer') || '';
-    if (request.method !== 'GET' || !target ||
-        (origin !== ALLOWED_ORIGIN && !referer.startsWith(ALLOWED_ORIGIN + '/'))) {
-      return new Response('não', { status: 403 });
+    const fromApp = origin === ALLOWED_ORIGIN ||
+      referer.startsWith(ALLOWED_ORIGIN + '/');
+    if (request.method === 'OPTIONS') {
+      return new Response(null, {
+        status: 204,
+        headers: cors({
+          'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+          'Access-Control-Allow-Headers': 'Range'
+        })
+      });
     }
+    if (!fromApp || (request.method !== 'GET' && request.method !== 'HEAD')) {
+      return new Response('não', { status: 403, headers: cors() });
+    }
+    if (url.searchParams.get('health') === '1') {
+      return new Response('ok', { status: 200, headers: cors() });
+    }
+    const target = url.searchParams.get('u');
+    if (!target) return new Response('endereço ruim', { status: 400, headers: cors() });
     let dest;
     try { dest = new URL(target); } catch (e) {
-      return new Response('endereço ruim', { status: 400 });
+      return new Response('endereço ruim', { status: 400, headers: cors() });
     }
-    if (dest.protocol !== 'http:' && dest.protocol !== 'https:') {
-      return new Response('endereço ruim', { status: 400 });
+    if ((dest.protocol !== 'http:' && dest.protocol !== 'https:') ||
+        isPrivateHost(dest.hostname)) {
+      return new Response('endereço ruim', { status: 400, headers: cors() });
+    }
+    const secret = env && env.PROXY_SECRET;
+    const exp = url.searchParams.get('exp') || '';
+    const sig = url.searchParams.get('sig') || '';
+    if (sig || exp) {
+      // segmento reescrito pela playlist: exige assinatura válida
+      if (!secret || !/^\d+$/.test(exp) || Number(exp) < Date.now() ||
+          sig !== await hmac(secret, exp + '\n' + target)) {
+        return new Response('assinatura vencida', { status: 403, headers: cors() });
+      }
+    } else {
+      // pedido inicial do app: só a fonte aprovada, só caminho de stream
+      if (dest.hostname !== SOURCE_HOST ||
+          !/^\/(live|movie|series)\//.test(dest.pathname)) {
+        return new Response('não', { status: 403, headers: cors() });
+      }
     }
     const headers = new Headers();
     const range = request.headers.get('Range');
     if (range) headers.set('Range', range);
     headers.set('User-Agent', 'MYTV-web/1.0');
-    const upstream = await fetch(dest.href, { headers, redirect: 'follow' });
-    const type = upstream.headers.get('Content-Type') || '';
-    const isPlaylist = type.includes('mpegurl') || dest.pathname.endsWith('.m3u8');
-    const out = new Headers();
-    out.set('Access-Control-Allow-Origin', ALLOWED_ORIGIN);
-    out.set('Cache-Control', 'no-store');
-    if (isPlaylist && upstream.ok) {
-      const text = await upstream.text();
-      const finalUrl = upstream.url || dest.href;
-      const proxied = (u) => url.origin + '/?u=' +
-        encodeURIComponent(new URL(u, finalUrl).href);
-      const rewritten = text.split(/\r?\n/).map((line) => {
-        const s = line.trim();
-        if (!s) return line;
-        if (s.startsWith('#')) {
-          return line.replace(/URI="([^"]+)"/g, (m, u) => 'URI="' + proxied(u) + '"');
-        }
-        return proxied(s);
-      }).join('\n');
-      out.set('Content-Type', 'application/vnd.apple.mpegurl');
-      return new Response(rewritten, { status: 200, headers: out });
+    headers.set('Accept', '*/*');
+    let upstream;
+    try {
+      upstream = await fetch(dest.href, {
+        method: request.method, headers, redirect: 'follow'
+      });
+    } catch (e) {
+      return new Response('fonte não respondeu', { status: 502, headers: cors() });
     }
+    const type = upstream.headers.get('Content-Type') || '';
+    const isPlaylist = type.includes('mpegurl') ||
+      dest.pathname.endsWith('.m3u8') ||
+      new URL(upstream.url || dest.href).pathname.endsWith('.m3u8');
+    if (isPlaylist && upstream.ok && request.method === 'GET') {
+      const text = await upstream.text();
+      if (!text.includes('#EXTM3U')) {
+        return new Response(text, {
+          status: upstream.status,
+          headers: cors({ 'Content-Type': type || 'text/plain' })
+        });
+      }
+      const finalUrl = upstream.url || dest.href;
+      const exp2 = String(Date.now() + 6 * 3600000);
+      const proxied = async (u) => {
+        const abs = new URL(u, finalUrl).href;
+        if (!secret) return url.origin + '/?u=' + encodeURIComponent(abs);
+        const s = await hmac(secret, exp2 + '\n' + abs);
+        return url.origin + '/?u=' + encodeURIComponent(abs) +
+          '&exp=' + exp2 + '&sig=' + s;
+      };
+      const lines = text.split(/\r?\n/);
+      const outLines = [];
+      for (const line of lines) {
+        const s = line.trim();
+        if (!s) { outLines.push(line); continue; }
+        if (s.startsWith('#')) {
+          let replaced = line;
+          const matches = [...line.matchAll(/URI="([^"]+)"/g)];
+          for (const m of matches) {
+            replaced = replaced.replace(m[0], 'URI="' + await proxied(m[1]) + '"');
+          }
+          outLines.push(replaced);
+        } else {
+          outLines.push(await proxied(s));
+        }
+      }
+      return new Response(outLines.join('\n'), {
+        status: 200,
+        headers: cors({ 'Content-Type': 'application/vnd.apple.mpegurl' })
+      });
+    }
+    const out = cors();
     for (const h of ['Content-Type', 'Content-Length', 'Content-Range',
                      'Accept-Ranges', 'ETag', 'Last-Modified']) {
       const v = upstream.headers.get(h);
-      if (v) out.set(h, v);
+      if (v) out[h] = v;
     }
-    return new Response(upstream.body, { status: upstream.status, headers: out });
+    return new Response(request.method === 'HEAD' ? null : upstream.body, {
+      status: upstream.status, headers: out
+    });
   }
 };
