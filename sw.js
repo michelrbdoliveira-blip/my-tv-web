@@ -1,8 +1,10 @@
 /* MY TV web — guarda só a casca do app para abrir da tela inicial.
-   Nunca guarda login, listas, capas da fonte nem vídeo. */
-const CACHE = 'my-tv-web-v3';
+   Nunca guarda login, listas, capas da fonte nem vídeo.
+   Código (html/js/css) é rede-primeiro: versão nova entra na hora e
+   ele não fica preso na casca antiga do cache. */
+const CACHE = 'my-tv-web-v4';
 const SHELL = [
-  '.', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
+  '.', 'index.html', 'styles.css?v=4', 'app.js?v=4', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
   'assets/abertura.mp4',
   'assets/icons/icone-tv.png', 'assets/icons/icone-filmes.png',
@@ -21,6 +23,20 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  const isCode = e.request.mode === 'navigate' ||
+    /\.(html|js|css)$/.test(url.pathname);
+  if (isCode) {
+    e.respondWith(
+      fetch(e.request).then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(e.request, copy));
+        }
+        return res;
+      }).catch(() => caches.match(e.request, { ignoreSearch: true }))
+    );
+    return;
+  }
   e.respondWith(
     caches.match(e.request, { ignoreSearch: true }).then((hit) => {
       const net = fetch(e.request).then((res) => {
