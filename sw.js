@@ -1,6 +1,6 @@
 /* MY TV web — guarda só a casca do app para abrir da tela inicial.
    Nunca guarda login, listas, capas da fonte nem vídeo. */
-const CACHE = 'my-tv-web-v2';
+const CACHE = 'my-tv-web-v3';
 const SHELL = [
   '.', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
