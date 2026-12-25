@@ -2,9 +2,9 @@
    Nunca guarda login, listas, capas da fonte nem vídeo.
    Código (html/js/css) é rede-primeiro: versão nova entra na hora e
    ele não fica preso na casca antiga do cache. */
-const CACHE = 'my-tv-web-v6';
+const CACHE = 'my-tv-web-v7';
 const SHELL = [
-  '.', 'index.html', 'styles.css?v=6', 'app.js?v=6', 'manifest.webmanifest?v=6', 'version.json',
+  '.', 'index.html', 'styles.css?v=7', 'app.js?v=7', 'manifest.webmanifest?v=7', 'version.json',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
   'assets/abertura.mp4',
   'assets/icons/icone-tv.png', 'assets/icons/icone-filmes.png',
