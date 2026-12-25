@@ -138,6 +138,8 @@ img{display:block}
  background:rgba(88,44,168,.5);border:1px solid rgba(220,190,255,.55)}
 .pillbtn svg{width:19px;height:19px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .pillbtn.on{background:rgba(124,70,220,.75);border-color:#fff}
+.unmute{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 110px);
+ transform:translateX(-50%);z-index:6;color:#fff}
 .infobar{position:absolute;left:14px;right:14px;bottom:calc(env(safe-area-inset-bottom) + 14px);
  padding:13px 16px;transition:opacity .3s}
 .infobar.hidden{opacity:0;pointer-events:none}
