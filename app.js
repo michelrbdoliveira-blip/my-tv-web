@@ -2,6 +2,7 @@
 /* MY TV web (iPhone) — mesma fonte aprovada dos apps; usuário e senha
    são digitados por ele e ficam só neste aparelho (localStorage).
    Nenhuma credencial embutida nesta página pública. */
+const WEB_VERSION = 'v5';
 const FONTE_HOSTS = ['https://gt21.eu', 'http://gt21.eu'];
 const $ = (s, r) => (r || document).querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g,
@@ -157,27 +158,92 @@ async function api(action, extra) {
    uma reserva HTTPS própria (proxy-worker.js), o endereço dela fica só
    neste aparelho e o login nunca vai no link público nem no código. */
 let proxyBase = store.get('proxyBase', '');
-/* O painel pode anunciar outra porta HTTPS p/ o stream (server_info);
-   guardamos só host/porta, nunca credencial a mais. */
-let streamHost = store.get('streamHost', '');
+/* O painel anuncia em server_info o host e as portas do stream. A versão
+   anterior só guardava isso se a porta HTTPS fosse diferente de 443 e
+   nunca relia o server_info de quem já estava logado — se o stream mora
+   em outro host, o iPhone tentava só gt21.eu e morria no redirect.
+   Guardamos só host/portas (nunca credencial a mais) e tentamos cada
+   endereço HTTPS anunciado, um de cada vez. */
+let streamHosts = store.get('streamHosts', []);
+const legacyStreamHost = store.get('streamHost', '');
+if (legacyStreamHost && !streamHosts.includes(legacyStreamHost)) {
+  streamHosts = [legacyStreamHost].concat(streamHosts);
+}
+let serverInfoAt = store.get('serverInfoAt', 0);
+const validStreamHost = (host) => {
+  if (!host || host.length > 253) return false;
+  if (/^(localhost|.*\.local)$/i.test(host)) return false;
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+    const p = host.split('.').map(Number);
+    if (p.some((n) => n > 255)) return false;
+    // nunca mandar o login para endereço privado/local anunciado
+    if (p[0] === 10 || p[0] === 127 || p[0] === 0 ||
+        (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
+        (p[0] === 192 && p[1] === 168) ||
+        (p[0] === 169 && p[1] === 254)) return false;
+    return true;
+  }
+  return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(host);
+};
 function noteServerInfo(r) {
   const si = r && r.server_info;
   if (!si) return;
-  const port = String(si.https_port || '');
-  const host = String(si.url || '').replace(/^https?:\/\//, '').split('/')[0].split(':')[0];
-  if (host && /^\d+$/.test(port) && port !== '443') {
-    streamHost = 'https://' + host + ':' + port;
-    store.set('streamHost', streamHost);
+  const host = String(si.url || '').replace(/^https?:\/\//, '')
+    .split('/')[0].split(':')[0].trim().toLowerCase();
+  if (!validStreamHost(host)) return;
+  const httpsPort = String(si.https_port || '');
+  const port = String(si.port || '');
+  const found = [];
+  if (/^\d+$/.test(httpsPort)) {
+    found.push('https://' + host + (httpsPort === '443' ? '' : ':' + httpsPort));
   }
+  found.push('https://' + host);
+  // alguns painéis servem TLS na mesma porta customizada do stream
+  if (/^\d+$/.test(port) && port !== '80' && port !== '443') {
+    found.push('https://' + host + ':' + port);
+  }
+  const merged = [...new Set(found.concat(streamHosts))].slice(0, 5);
+  if (JSON.stringify(merged) !== JSON.stringify(streamHosts)) {
+    streamHosts = merged;
+    store.set('streamHosts', streamHosts);
+  }
+  serverInfoAt = Date.now();
+  store.set('serverInfoAt', serverInfoAt);
 }
-const streamUrl = (kind, id, ext, altHost) => {
-  const direct = (altHost || 'https://gt21.eu') + '/' + kind + '/' +
-    encodeURIComponent(creds.user) + '/' + encodeURIComponent(creds.pass) +
-    '/' + id + '.' + ext;
-  return proxyBase
-    ? proxyBase.replace(/\/+$/, '') + '/?u=' + encodeURIComponent(direct)
-    : direct;
-};
+let serverInfoPromise = null;
+function refreshServerInfo(force) {
+  if (!creds) return Promise.resolve();
+  if (!force && streamHosts.length && Date.now() - serverInfoAt < 6 * 3600000) {
+    return Promise.resolve();
+  }
+  if (!serverInfoPromise) {
+    serverInfoPromise = api('')
+      .catch(() => null)
+      .finally(() => { serverInfoPromise = null; });
+  }
+  return serverInfoPromise;
+}
+const directStreamUrl = (kind, id, ext, host) =>
+  (host || 'https://gt21.eu') + '/' + kind + '/' +
+  encodeURIComponent(creds.user) + '/' + encodeURIComponent(creds.pass) +
+  '/' + id + (ext ? '.' + ext : '');
+const viaProxy = (direct) => proxyBase
+  ? proxyBase.replace(/\/+$/, '') + '/?u=' + encodeURIComponent(direct)
+  : direct;
+const streamUrl = (kind, id, ext, altHost) =>
+  viaProxy(directStreamUrl(kind, id, ext, altHost));
+/* Endereços diretos a tentar, sem repetir: reserva própria primeiro
+   (se ligada), depois o host aprovado e os anunciados pelo painel. */
+function streamCandidates(kind, id, ext, noExtToo) {
+  const hosts = [...new Set(['https://gt21.eu'].concat(streamHosts))];
+  const out = [];
+  if (proxyBase) out.push(viaProxy(directStreamUrl(kind, id, ext, hosts[0])));
+  hosts.forEach((h) => out.push(directStreamUrl(kind, id, ext, h)));
+  if (noExtToo) {
+    hosts.slice(0, 2).forEach((h) => out.push(directStreamUrl(kind, id, '', h)));
+  }
+  return [...new Set(out)];
+}
 
 const cache = { liveCats: null, liveByCat: {}, vodCats: {}, vodByCat: {}, vodAll: {}, epg: {} };
 
@@ -415,7 +481,7 @@ function screenHome() {
   unlocked.filmes = false; unlocked.series = false; // retranca ao voltar
   $('#app').innerHTML =
     '<div class="topbar"><div style="flex:1"><p class="hello">' + esc(t('hello')) + '</p>' +
-    '<p class="version">MY TV web</p></div>' +
+    '<p class="version">MY TV web ' + WEB_VERSION + '</p></div>' +
     '<button class="iconbtn" id="gearbtn" aria-label="' + esc(t('prefs')) + '">' + SVG.gear + '</button></div>' +
     '<div class="center" style="justify-content:flex-start;padding-top:8px">' +
     '<div class="cards">' +
@@ -434,6 +500,8 @@ function screenHome() {
       '<button class="primary" id="logoutyes">SIM</button></div></div>');
     $('#logoutyes').onclick = () => {
       creds = null; store.del('creds'); store.del('lastChannel');
+      streamHosts = []; serverInfoAt = 0;
+      store.del('streamHosts'); store.del('streamHost'); store.del('serverInfoAt');
       Object.keys(cache).forEach((k) => { cache[k] = Array.isArray(cache[k]) ? [] : (typeof cache[k] === 'object' ? {} : null); });
       cache.liveCats = null;
       closeModal(); screenLogin();
@@ -483,7 +551,8 @@ function screenPrefs() {
     '<input id="proxyin" type="url" inputmode="url" autocapitalize="none" ' +
     'autocorrect="off" placeholder="https://…" value="' + esc(proxyBase) + '" ' +
     'style="flex:1;min-width:0;background:transparent;border:0;color:#fff;' +
-    'font:inherit;text-align:right;outline:none"></div>' +
+    'font:inherit;text-align:right;outline:none">' +
+    '<button class="pillbtn" id="proxytest">Testar</button></div>' +
     '<div style="height:30px"></div></div>';
   $('#backbtn').onclick = screenHome;
   $('#app').querySelectorAll('[data-k]').forEach((b) => {
@@ -506,6 +575,19 @@ function screenPrefs() {
     store.set('proxyBase', proxyBase);
     e.target.value = proxyBase;
     toast(proxyBase ? 'Reserva de vídeo guardada neste aparelho.' : 'Reserva de vídeo desligada.');
+  };
+  $('#proxytest').onclick = async () => {
+    const input = $('#proxyin');
+    const v = input.value.trim().replace(/\/+$/, '');
+    if (!/^https:\/\//.test(v)) { toast('Cole o endereço HTTPS da reserva.'); return; }
+    proxyBase = v; store.set('proxyBase', proxyBase); input.value = proxyBase;
+    toast('Testando a reserva...');
+    try {
+      const r = await fetchTimeout(proxyBase + '/?health=1', 8000);
+      toast(r.ok ? 'Reserva de vídeo respondendo ✓' : 'A reserva respondeu ' + r.status + '.');
+    } catch (e) {
+      toast('Não consegui falar com a reserva.');
+    }
   };
   $('#pinbtn').onclick = () => {
     askPin(t('pinTitle'), () => {
@@ -646,9 +728,17 @@ function showPlayError(video, why, retry) {
   box.className = 'playerr'; box.id = 'playerr';
   box.innerHTML = '<p>' + esc(t('playErr')) + '</p><p class="why">' + esc(why) + '</p>' +
     '<div class="rowbtns"><button id="playerrclose">' + esc(t('close')) + '</button>' +
+    (proxyBase ? '' : '<button id="playerrreserve">Reserva</button>') +
     '<button class="primary" id="playerrretry">Tentar de novo</button></div>';
   stage.appendChild(box);
   box.querySelector('#playerrclose').onclick = (e) => { e.stopPropagation(); box.remove(); };
+  const reserve = box.querySelector('#playerrreserve');
+  if (reserve) reserve.onclick = (e) => {
+    e.stopPropagation();
+    try { video.pause(); } catch (err) {}
+    screenPrefs();
+    toast('Cole aqui o endereço HTTPS da reserva de vídeo.');
+  };
   box.querySelector('#playerrretry').onclick = (e) => {
     e.stopPropagation(); box.remove(); if (retry) retry();
   };
@@ -658,75 +748,143 @@ function hidePlayError(video) {
   const old = stage && stage.querySelector('#playerr');
   if (old) old.remove();
 }
+/* Fila de endereços, um de cada vez. A versão anterior pulava etapas
+   quando não havia host alternativo (caía no erro sem tentar o resto) e
+   sondava a playlist em paralelo com o vídeo — numa conta com limite de
+   conexões, a sonda podia derrubar o próprio canal. Agora a sonda só
+   roda no fim, com o vídeo parado, para escrever a causa na tela. */
 function attachLive(video, ch) {
-  const direct = streamUrl('live', ch.stream_id, 'm3u8');
-  const alt = streamHost ? streamUrl('live', ch.stream_id, 'm3u8', streamHost) : '';
-  let step = 0, alive = true, watchdog = null, blobUrl = null, probeP = null;
-  const cleanup = () => { alive = false; clearTimeout(watchdog); };
+  let candidates = streamCandidates('live', ch.stream_id, 'm3u8', true);
+  let index = -1, attempt = 0, alive = true, watchdog = null, blobUrl = null;
+  let played = false, stallRetries = 0;
+  const cleanup = () => {
+    alive = false; clearTimeout(watchdog);
+    if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = null; }
+  };
   video.addEventListener('emptied', cleanup);
-  const fail = () => {
-    if (!alive || step > 5) return;
-    if (!probeP) probeP = probeLive(direct); // causa em paralelo, sem esperar o fim
-    step++;
-    if (step === 1 && !proxyBase) {
-      blobPlaylist(direct).then((u) => {
+  const setSrc = (u) => {
+    attempt++;
+    const mine = attempt;
+    video.dataset.attempt = String(mine);
+    video.removeAttribute('src');
+    video.innerHTML = '';
+    const source = document.createElement('source');
+    source.src = u;
+    source.type = 'application/vnd.apple.mpegurl';
+    source.dataset.attempt = String(mine);
+    video.appendChild(source);
+    video.load();
+    clearTimeout(watchdog);
+    watchdog = setTimeout(() => {
+      if (alive && attempt === mine && video.readyState < 3) next();
+    }, 8000);
+    tryPlay(video);
+  };
+  const finish = () => {
+    clearTimeout(watchdog);
+    try { video.pause(); video.removeAttribute('src'); video.innerHTML = ''; video.load(); }
+    catch (e) {}
+    // só agora, sem disputar a conexão do canal, descobre a causa
+    probeLive(directStreamUrl('live', ch.stream_id, 'm3u8')).then((why) => {
+      if (!alive) return;
+      showPlayError(video, why + ' (' + WEB_VERSION + ')', () => {
+        index = -1; played = false; stallRetries = 0;
+        candidates = streamCandidates('live', ch.stream_id, 'm3u8', true);
+        next();
+      });
+    });
+  };
+  const next = () => {
+    if (!alive) return;
+    index++;
+    if (index < candidates.length) { setSrc(candidates[index]); return; }
+    if (!proxyBase && !blobUrl) {
+      // último caminho direto: playlist buscada e segmentos subidos p/ HTTPS
+      blobPlaylist(directStreamUrl('live', ch.stream_id, 'm3u8')).then((u) => {
         if (!alive) { URL.revokeObjectURL(u); return; }
         blobUrl = u; setSrc(u);
-      }).catch(() => fail());
-    } else if (step === 2 && alt && alt !== direct) {
-      setSrc(alt); // porta HTTPS que o próprio painel anunciou
-    } else if (step === 3) {
-      setSrc(direct.replace(/\.m3u8$/, '')); // alguns painéis só assim
-    } else if (step === 4) {
-      setSrc(direct + (direct.includes('?') ? '&' : '?') + '_=' + Date.now());
-    } else {
-      clearTimeout(watchdog);
-      probeP.then((why) => {
-        if (alive) showPlayError(video, why, () => { step = 0; probeP = null; setSrc(direct); });
-      });
+      }).catch(finish);
+      return;
     }
+    finish();
   };
-  const arm = () => {
+  video.addEventListener('playing', () => {
+    played = true; stallRetries = 0;
+    clearTimeout(watchdog); hidePlayError(video);
+  });
+  video.addEventListener('waiting', () => {
+    if (!played || !alive) return;
+    const mine = attempt;
     clearTimeout(watchdog);
-    watchdog = setTimeout(() => { if (video.readyState < 3) fail(); }, 9000);
-  };
-  const setSrc = (u) => {
-    video.removeAttribute('src');
-    video.innerHTML = '<source src="' + esc(u) +
-      '" type="application/vnd.apple.mpegurl">';
-    video.load(); arm(); tryPlay(video);
-  };
-  video.addEventListener('playing', () => { clearTimeout(watchdog); hidePlayError(video); });
-  video.addEventListener('error', () => { if (video.readyState < 3) fail(); }, true);
-  video.addEventListener('ended', () => { if (blobUrl) { step = 0; fail(); } });
-  setSrc(direct);
+    watchdog = setTimeout(() => {
+      if (!alive || attempt !== mine || video.readyState >= 3) return;
+      if (stallRetries < 1 && index >= 0 && candidates[index]) {
+        stallRetries++; setSrc(candidates[index]);
+      } else next();
+    }, 12000);
+  });
+  video.addEventListener('error', (e) => {
+    const src = e.target;
+    if (src && src.dataset && src.dataset.attempt &&
+        src.dataset.attempt !== video.dataset.attempt) return; // erro velho
+    if (alive && video.readyState < 3) next();
+  }, true);
+  video.addEventListener('ended', () => {
+    if (!alive) return;
+    if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = null; index = -1; next(); }
+    else if (played) { stallRetries = 0; setSrc(candidates[Math.max(0, index)]); }
+  });
+  // host/porta anunciados podem ter chegado depois do login guardado
+  Promise.race([refreshServerInfo(false), new Promise((r) => setTimeout(r, 4000))]).then(() => {
+    if (!alive) return;
+    candidates = streamCandidates('live', ch.stream_id, 'm3u8', true);
+    next();
+  });
 }
 function attachVod(video, kind, id, ext) {
   const safariExts = ['mp4', 'm4v', 'mov'];
   const order = safariExts.includes(String(ext).toLowerCase())
     ? [ext] : ['mp4', ext]; // mkv/avi o Safari não toca: tenta a variante mp4
-  let i = 0, watchdog = null;
-  const setSrc = () => {
-    video.src = streamUrl(kind, id, order[i]);
+  let candidates = [];
+  order.forEach((e) => candidates.push(...streamCandidates(kind, id, e, false)));
+  candidates = [...new Set(candidates)];
+  let index = -1, attempt = 0, alive = true, watchdog = null;
+  video.addEventListener('emptied', () => { alive = false; clearTimeout(watchdog); });
+  const next = () => {
+    if (!alive) return;
+    index++;
+    if (index >= candidates.length) {
+      clearTimeout(watchdog);
+      const code = video.error && video.error.code;
+      showPlayError(video,
+        'Formato ' + String(ext).toUpperCase() +
+        (code ? ' (erro ' + code + ')' : '') +
+        ': o iPhone não tocou este arquivo direto da fonte. (' + WEB_VERSION + ')',
+        () => { index = -1; next(); });
+      return;
+    }
+    attempt++;
+    const mine = attempt;
+    video.dataset.attempt = String(mine);
+    video.src = candidates[index];
     clearTimeout(watchdog);
     watchdog = setTimeout(() => {
-      if (video.readyState < 2 && i + 1 < order.length) { i++; setSrc(); }
+      if (alive && attempt === mine && video.readyState < 2) next();
     }, 15000);
     tryPlay(video);
   };
   video.addEventListener('loadeddata', () => clearTimeout(watchdog));
+  video.addEventListener('playing', () => hidePlayError(video));
   video.addEventListener('error', () => {
-    if (i + 1 < order.length) { i++; setSrc(); }
-    else {
-      const code = video.error && video.error.code;
-      showPlayError(video,
-        'Formato ' + String(order[i]).toUpperCase() +
-        (code ? ' (erro ' + code + ')' : '') +
-        ': o iPhone não tocou este arquivo direto da fonte.',
-        () => { i = 0; setSrc(); });
-    }
+    if (alive && video.readyState < 2) next();
   }, true);
-  setSrc();
+  Promise.race([refreshServerInfo(false), new Promise((r) => setTimeout(r, 4000))]).then(() => {
+    if (!alive) return;
+    candidates = [];
+    order.forEach((e) => candidates.push(...streamCandidates(kind, id, e, false)));
+    candidates = [...new Set(candidates)];
+    next();
+  });
 }
 
 /* ---------- TV AO VIVO ---------- */
