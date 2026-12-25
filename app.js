@@ -2,7 +2,7 @@
 /* MY TV web (iPhone) — mesma fonte aprovada dos apps; usuário e senha
    são digitados por ele e ficam só neste aparelho (localStorage).
    Nenhuma credencial embutida nesta página pública. */
-const WEB_VERSION = 'v5';
+const WEB_VERSION = 'v6';
 const FONTE_HOSTS = ['https://gt21.eu', 'http://gt21.eu'];
 const $ = (s, r) => (r || document).querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g,
@@ -10,6 +10,33 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g,
 const norm = (s) => String(s == null ? '' : s).normalize('NFD')
   .replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
+function showVersionChip() {
+  let el = document.getElementById('webversion');
+  if (!el) { el = document.createElement('div'); el.id = 'webversion'; document.body.appendChild(el); }
+  el.textContent = 'MY TV web ' + WEB_VERSION;
+  el.setAttribute('style', 'position:fixed;top:calc(env(safe-area-inset-top) + 6px);right:10px;z-index:9998;' +
+    'background:rgba(32,8,64,.82);color:#e6d9ff;border:1px solid rgba(220,190,255,.55);border-radius:999px;' +
+    'padding:3px 10px;font:700 12px Nunito,sans-serif;pointer-events:none');
+}
+/* Atualização forçada: confere version.json sem cache ao abrir/voltar;
+   versão maior limpa casca+SW e recarrega já na nova (login fica). */
+async function checkForUpdate() {
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    const v = String((await r.json()).version || '');
+    const num = (x) => parseInt(String(x).replace(/\D/g, ''), 10) || 0;
+    if (num(v) <= num(WEB_VERSION)) return;
+    if (sessionStorage.getItem('mytv_upd') === v) return;
+    sessionStorage.setItem('mytv_upd', v);
+    if ('caches' in window) { const ks = await caches.keys(); await Promise.all(ks.map((k) => caches.delete(k))); }
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((reg) => reg.unregister()));
+    }
+    location.replace(location.pathname + '?v=' + encodeURIComponent(v) + '&t=' + Date.now());
+  } catch (e) {}
+}
 const store = {
   get(k, d) { try { const v = localStorage.getItem('mytv_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('mytv_' + k, JSON.stringify(v)); } catch (e) {} },
@@ -721,32 +748,52 @@ async function probeLive(url) {
 }
 /* Causa fixa na tela, com tentar de novo — toast some rápido demais e
    ele só via o erro genérico (foto de 2026-12-25). Sem login na tela. */
+function playBox() {
+  let box = document.getElementById('playerr');
+  if (!box) { box = document.createElement('div'); box.id = 'playerr'; document.body.appendChild(box); }
+  box.setAttribute('style', 'position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 104px);' +
+    'transform:translateX(-50%);z-index:9999;width:min(88vw,420px);padding:16px 18px;text-align:center;' +
+    'background:linear-gradient(180deg,rgba(75,29,143,.98),rgba(32,8,64,.98));border-radius:22px;color:#fff;' +
+    'border:1px solid rgba(220,190,255,.8);box-shadow:0 14px 40px rgba(0,0,0,.55);font-family:Nunito,sans-serif');
+  return box;
+}
+/* Texto SEMPRE visível enquanto tenta: antes ele só via tela preta por
+   até um minuto (tentativas + sonda) e relatou "nenhum texto". */
+function showPlayStatus(video, text) {
+  const box = playBox();
+  box.innerHTML = '<p style="margin:0;font-size:16px;font-weight:700;line-height:1.45">' +
+    esc(text) + '</p><p style="margin:6px 0 0;font-size:13px;color:#e6d9ff">MY TV web ' +
+    WEB_VERSION + '</p>';
+  clearInterval(box._watch);
+  box._watch = setInterval(() => { if (!video.isConnected) hidePlayError(video); }, 1000);
+}
 function showPlayError(video, why, retry) {
-  const stage = video.parentElement; if (!stage) { toast(t('playErr')); return; }
-  hidePlayError(video);
-  const box = document.createElement('div');
-  box.className = 'playerr'; box.id = 'playerr';
-  box.innerHTML = '<p>' + esc(t('playErr')) + '</p><p class="why">' + esc(why) + '</p>' +
-    '<div class="rowbtns"><button id="playerrclose">' + esc(t('close')) + '</button>' +
-    (proxyBase ? '' : '<button id="playerrreserve">Reserva</button>') +
-    '<button class="primary" id="playerrretry">Tentar de novo</button></div>';
-  stage.appendChild(box);
-  box.querySelector('#playerrclose').onclick = (e) => { e.stopPropagation(); box.remove(); };
+  const box = playBox();
+  box.innerHTML = '<p style="margin:0 0 6px;font-size:16px;font-weight:700;line-height:1.45">' +
+    esc(t('playErr')) + '</p><p style="margin:0;font-size:14px;font-weight:600;color:#e6d9ff;line-height:1.45">' +
+    esc(why) + '</p><p style="margin:6px 0 0;font-size:13px;color:#cdb4f5">MY TV web ' + WEB_VERSION + '</p>' +
+    '<div style="display:flex;gap:10px;margin-top:12px">' +
+    '<button id="playerrclose" style="flex:1;padding:12px;border-radius:14px;font-weight:700;font-size:15px;background:rgba(88,44,168,.55);border:1px solid rgba(220,190,255,.6);color:#fff">' + esc(t('close')) + '</button>' +
+    (proxyBase ? '' : '<button id="playerrreserve" style="flex:1;padding:12px;border-radius:14px;font-weight:700;font-size:15px;background:rgba(88,44,168,.55);border:1px solid rgba(220,190,255,.6);color:#fff">Reserva</button>') +
+    '<button id="playerrretry" style="flex:1;padding:12px;border-radius:14px;font-weight:700;font-size:15px;background:linear-gradient(180deg,#8b46e8,#6d28c9);border:1px solid #fff;color:#fff">Tentar de novo</button></div>';
+  clearInterval(box._watch);
+  box._watch = setInterval(() => { if (!video.isConnected) hidePlayError(video); }, 1000);
+  box.querySelector('#playerrclose').onclick = (e) => { e.stopPropagation(); hidePlayError(video); };
   const reserve = box.querySelector('#playerrreserve');
   if (reserve) reserve.onclick = (e) => {
     e.stopPropagation();
     try { video.pause(); } catch (err) {}
+    hidePlayError(video);
     screenPrefs();
     toast('Cole aqui o endereço HTTPS da reserva de vídeo.');
   };
   box.querySelector('#playerrretry').onclick = (e) => {
-    e.stopPropagation(); box.remove(); if (retry) retry();
+    e.stopPropagation(); hidePlayError(video); if (retry) retry();
   };
 }
 function hidePlayError(video) {
-  const stage = video && video.parentElement;
-  const old = stage && stage.querySelector('#playerr');
-  if (old) old.remove();
+  const box = document.getElementById('playerr');
+  if (box) { clearInterval(box._watch); box.remove(); }
 }
 /* Fila de endereços, um de cada vez. A versão anterior pulava etapas
    quando não havia host alternativo (caía no erro sem tentar o resto) e
@@ -756,12 +803,12 @@ function hidePlayError(video) {
 function attachLive(video, ch) {
   let candidates = streamCandidates('live', ch.stream_id, 'm3u8', true);
   let index = -1, attempt = 0, alive = true, watchdog = null, blobUrl = null;
-  let played = false, stallRetries = 0;
-  const cleanup = () => {
-    alive = false; clearTimeout(watchdog);
-    if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = null; }
-  };
-  video.addEventListener('emptied', cleanup);
+  let played = false, stallRetries = 0, finished = false, deadline = null;
+  /* Sem listener de 'emptied': remover o src entre tentativas dispara
+     emptied e matava o fluxo (alive=false) antes do diagnóstico. */
+  const isAlive = () => alive && video.isConnected;
+  showPlayStatus(video, 'Tentando tocar o canal…');
+  deadline = setTimeout(() => { if (!played) finish(); }, 28000);
   const setSrc = (u) => {
     attempt++;
     const mine = attempt;
@@ -775,33 +822,41 @@ function attachLive(video, ch) {
     video.appendChild(source);
     video.load();
     clearTimeout(watchdog);
+    showPlayStatus(video, 'Tentando tocar o canal… (caminho ' + attempt + ')');
     watchdog = setTimeout(() => {
-      if (alive && attempt === mine && video.readyState < 3) next();
-    }, 8000);
+      if (isAlive() && attempt === mine && video.readyState < 3) next();
+    }, 7000);
     tryPlay(video);
   };
   const finish = () => {
-    clearTimeout(watchdog);
-    try { video.pause(); video.removeAttribute('src'); video.innerHTML = ''; video.load(); }
-    catch (e) {}
-    // só agora, sem disputar a conexão do canal, descobre a causa
-    probeLive(directStreamUrl('live', ch.stream_id, 'm3u8')).then((why) => {
-      if (!alive) return;
-      showPlayError(video, why + ' (' + WEB_VERSION + ')', () => {
-        index = -1; played = false; stallRetries = 0;
+    if (finished || played) return;
+    finished = true;
+    clearTimeout(watchdog); clearTimeout(deadline);
+    showPlayStatus(video, 'Não tocou. Descobrindo a causa…');
+    try { video.pause(); } catch (e) {}
+    // sonda com teto: a causa aparece em até ~6s, nunca fica sem texto
+    Promise.race([
+      probeLive(directStreamUrl('live', ch.stream_id, 'm3u8')),
+      new Promise((r) => setTimeout(() => r(
+        'A fonte não entregou o canal a tempo para o iPhone (playlist/segmentos barrados ou lentos).'), 6000))
+    ]).then((why) => {
+      if (!video.isConnected) return;
+      showPlayError(video, why, () => {
+        index = -1; played = false; stallRetries = 0; finished = false;
         candidates = streamCandidates('live', ch.stream_id, 'm3u8', true);
+        deadline = setTimeout(() => { if (!played) finish(); }, 28000);
         next();
       });
     });
   };
   const next = () => {
-    if (!alive) return;
+    if (!isAlive() || finished) return;
     index++;
     if (index < candidates.length) { setSrc(candidates[index]); return; }
     if (!proxyBase && !blobUrl) {
       // último caminho direto: playlist buscada e segmentos subidos p/ HTTPS
       blobPlaylist(directStreamUrl('live', ch.stream_id, 'm3u8')).then((u) => {
-        if (!alive) { URL.revokeObjectURL(u); return; }
+        if (!isAlive()) { URL.revokeObjectURL(u); return; }
         blobUrl = u; setSrc(u);
       }).catch(finish);
       return;
@@ -810,14 +865,14 @@ function attachLive(video, ch) {
   };
   video.addEventListener('playing', () => {
     played = true; stallRetries = 0;
-    clearTimeout(watchdog); hidePlayError(video);
+    clearTimeout(watchdog); clearTimeout(deadline); hidePlayError(video);
   });
   video.addEventListener('waiting', () => {
-    if (!played || !alive) return;
+    if (!played || !isAlive()) return;
     const mine = attempt;
     clearTimeout(watchdog);
     watchdog = setTimeout(() => {
-      if (!alive || attempt !== mine || video.readyState >= 3) return;
+      if (!isAlive() || attempt !== mine || video.readyState >= 3) return;
       if (stallRetries < 1 && index >= 0 && candidates[index]) {
         stallRetries++; setSrc(candidates[index]);
       } else next();
@@ -827,16 +882,16 @@ function attachLive(video, ch) {
     const src = e.target;
     if (src && src.dataset && src.dataset.attempt &&
         src.dataset.attempt !== video.dataset.attempt) return; // erro velho
-    if (alive && video.readyState < 3) next();
+    if (isAlive() && !finished && video.readyState < 3) next();
   }, true);
   video.addEventListener('ended', () => {
-    if (!alive) return;
+    if (!isAlive()) return;
     if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = null; index = -1; next(); }
     else if (played) { stallRetries = 0; setSrc(candidates[Math.max(0, index)]); }
   });
   // host/porta anunciados podem ter chegado depois do login guardado
   Promise.race([refreshServerInfo(false), new Promise((r) => setTimeout(r, 4000))]).then(() => {
-    if (!alive) return;
+    if (!isAlive()) return;
     candidates = streamCandidates('live', ch.stream_id, 'm3u8', true);
     next();
   });
@@ -848,38 +903,44 @@ function attachVod(video, kind, id, ext) {
   let candidates = [];
   order.forEach((e) => candidates.push(...streamCandidates(kind, id, e, false)));
   candidates = [...new Set(candidates)];
-  let index = -1, attempt = 0, alive = true, watchdog = null;
-  video.addEventListener('emptied', () => { alive = false; clearTimeout(watchdog); });
+  let index = -1, attempt = 0, alive = true, watchdog = null, finished = false, deadline = null;
+  const isAlive = () => alive && video.isConnected;
+  showPlayStatus(video, 'Tentando tocar o vídeo…');
+  deadline = setTimeout(() => { if (!finished) { index = candidates.length - 1; next(); } }, 32000);
   const next = () => {
-    if (!alive) return;
+    if (!isAlive() || finished) return;
     index++;
     if (index >= candidates.length) {
-      clearTimeout(watchdog);
+      finished = true;
+      clearTimeout(watchdog); clearTimeout(deadline);
       const code = video.error && video.error.code;
       showPlayError(video,
         'Formato ' + String(ext).toUpperCase() +
         (code ? ' (erro ' + code + ')' : '') +
-        ': o iPhone não tocou este arquivo direto da fonte. (' + WEB_VERSION + ')',
-        () => { index = -1; next(); });
+        ': o iPhone não tocou este arquivo direto da fonte.',
+        () => { index = -1; finished = false;
+          deadline = setTimeout(() => { if (!finished) { index = candidates.length - 1; next(); } }, 32000);
+          next(); });
       return;
     }
     attempt++;
     const mine = attempt;
     video.dataset.attempt = String(mine);
+    showPlayStatus(video, 'Tentando tocar o vídeo… (caminho ' + attempt + ')');
     video.src = candidates[index];
     clearTimeout(watchdog);
     watchdog = setTimeout(() => {
-      if (alive && attempt === mine && video.readyState < 2) next();
-    }, 15000);
+      if (isAlive() && attempt === mine && video.readyState < 2) next();
+    }, 12000);
     tryPlay(video);
   };
-  video.addEventListener('loadeddata', () => clearTimeout(watchdog));
-  video.addEventListener('playing', () => hidePlayError(video));
+  video.addEventListener('loadeddata', () => { clearTimeout(watchdog); hidePlayError(video); });
+  video.addEventListener('playing', () => { clearTimeout(deadline); hidePlayError(video); });
   video.addEventListener('error', () => {
-    if (alive && video.readyState < 2) next();
+    if (isAlive() && !finished && video.readyState < 2) next();
   }, true);
   Promise.race([refreshServerInfo(false), new Promise((r) => setTimeout(r, 4000))]).then(() => {
-    if (!alive) return;
+    if (!isAlive()) return;
     candidates = [];
     order.forEach((e) => candidates.push(...streamCandidates(kind, id, e, false)));
     candidates = [...new Set(candidates)];
@@ -1623,13 +1684,21 @@ function boot() {
     else routeAfterLogin();
   });
 }
+showVersionChip();
+checkForUpdate();
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) checkForUpdate();
+});
+window.addEventListener('pageshow', checkForUpdate);
 if ('serviceWorker' in navigator) {
-  // casca nova entra na hora: sem isso ele ficava na versão antiga do cache
   let reloaded = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!reloaded) { reloaded = true; location.reload(); }
   });
-  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
-    .then((reg) => reg.update()).catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=6', { updateViaCache: 'none' })
+    .then((reg) => {
+      reg.update();
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update(); });
+    }).catch(() => {});
 }
 boot();
