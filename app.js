@@ -150,8 +150,19 @@ async function api(action, extra) {
     return r;
   }
 }
-const streamUrl = (kind, id, ext) => base + '/' + kind + '/' +
-  encodeURIComponent(creds.user) + '/' + encodeURIComponent(creds.pass) + '/' + id + '.' + ext;
+/* Vídeo sempre em HTTPS: a página é HTTPS e o Safari bloqueia vídeo HTTP
+   (conteúdo misto) — era uma das causas de "não toca". Se um dia houver
+   uma reserva HTTPS própria (proxy-worker.js), o endereço dela fica só
+   neste aparelho e o login nunca vai no link público nem no código. */
+let proxyBase = store.get('proxyBase', '');
+const streamUrl = (kind, id, ext) => {
+  const direct = 'https://gt21.eu/' + kind + '/' +
+    encodeURIComponent(creds.user) + '/' + encodeURIComponent(creds.pass) +
+    '/' + id + '.' + ext;
+  return proxyBase
+    ? proxyBase.replace(/\/+$/, '') + '/?u=' + encodeURIComponent(direct)
+    : direct;
+};
 
 const cache = { liveCats: null, liveByCat: {}, vodCats: {}, vodByCat: {}, vodAll: {}, epg: {} };
 
@@ -453,6 +464,11 @@ function screenPrefs() {
     esc(t('example')) + '</div>' +
     '<div class="prefrow glass"><span class="pl">' + esc(t('changePin')) + '</span>' +
     '<button class="pillbtn" id="pinbtn">' + SVG.lock + ' PIN</button></div>' +
+    '<div class="prefrow glass"><span class="pl">Reserva de vídeo</span>' +
+    '<input id="proxyin" type="url" inputmode="url" autocapitalize="none" ' +
+    'autocorrect="off" placeholder="https://…" value="' + esc(proxyBase) + '" ' +
+    'style="flex:1;min-width:0;background:transparent;border:0;color:#fff;' +
+    'font:inherit;text-align:right;outline:none"></div>' +
     '<div style="height:30px"></div></div>';
   $('#backbtn').onclick = screenHome;
   $('#app').querySelectorAll('[data-k]').forEach((b) => {
@@ -469,6 +485,13 @@ function screenPrefs() {
       ex.className = 'subexample ' + prefs.subtitleFont + ' ' + prefs.subtitleSize;
     };
   });
+  $('#proxyin').onchange = (e) => {
+    const v = e.target.value.trim();
+    proxyBase = /^https:\/\//.test(v) ? v : '';
+    store.set('proxyBase', proxyBase);
+    e.target.value = proxyBase;
+    toast(proxyBase ? 'Reserva de vídeo guardada neste aparelho.' : 'Reserva de vídeo desligada.');
+  };
   $('#pinbtn').onclick = () => {
     askPin(t('pinTitle'), () => {
       // pede o novo PIN duas vezes
@@ -499,6 +522,122 @@ function screenPrefs() {
       askNew(t('changePin'));
     });
   };
+}
+
+/* ---------- tocador Safari (iPhone) ----------
+   HLS nativo do Safari (sem hls.js: iPhone não tem MSE de verdade).
+   Causas tratadas: conteúdo misto HTTP em página HTTPS, autoplay com som
+   fora do gesto, .ts que o Safari não toca, redirect/segmentos HTTP na
+   playlist e formato de filme que o Safari não conhece. */
+function tryPlay(video) {
+  const p = video.play();
+  if (p && p.catch) p.catch((e) => {
+    if (e && e.name === 'NotAllowedError' && !video.muted) {
+      // autoplay com som barrado: toca mudo e oferece o som num toque
+      video.muted = true;
+      const p2 = video.play(); if (p2 && p2.catch) p2.catch(() => {});
+      showUnmute(video);
+    }
+  });
+}
+function showUnmute(video) {
+  const stage = video.parentElement; if (!stage || $('#unmutebtn', stage)) return;
+  const b = document.createElement('button');
+  b.id = 'unmutebtn'; b.className = 'pillbtn unmute';
+  b.textContent = 'Ativar som';
+  b.onclick = (e) => { e.stopPropagation(); video.muted = false; b.remove(); tryPlay(video); };
+  stage.appendChild(b);
+}
+const upgradeHttp = (u) => {
+  try {
+    const x = new URL(u);
+    if (x.protocol === 'http:' && (!x.port || x.port === '80')) {
+      x.protocol = 'https:'; x.port = ''; return x.href;
+    }
+  } catch (e) {}
+  return u;
+};
+function rewritePlaylist(text, finalUrl) {
+  return text.split(/\r?\n/).map((line) => {
+    const s = line.trim();
+    if (!s) return line;
+    if (s.startsWith('#')) {
+      return line.replace(/URI="([^"]+)"/g, (m, u) =>
+        'URI="' + upgradeHttp(new URL(u, finalUrl).href) + '"');
+    }
+    return upgradeHttp(new URL(s, finalUrl).href);
+  }).join('\n');
+}
+/* Reserva ao vivo: busca a playlist, sobe os segmentos para HTTPS e toca
+   a cópia. Playlist ao vivo em blob não se renova sozinha, então o vigia
+   busca de novo quando ela acaba/trava. */
+async function blobPlaylist(url) {
+  const r = await fetch(url, { credentials: 'omit' });
+  if (!r.ok) throw new Error('http ' + r.status);
+  const text = await r.text();
+  if (!text.includes('#EXTM3U')) throw new Error('sem playlist');
+  const blob = new Blob([rewritePlaylist(text, r.url || url)],
+    { type: 'application/vnd.apple.mpegurl' });
+  return URL.createObjectURL(blob);
+}
+function attachLive(video, ch) {
+  const direct = streamUrl('live', ch.stream_id, 'm3u8');
+  let step = 0, alive = true, watchdog = null, blobUrl = null;
+  const cleanup = () => { alive = false; clearTimeout(watchdog); };
+  video.addEventListener('emptied', cleanup);
+  const fail = () => {
+    if (!alive) return;
+    step++;
+    if (step === 1 && !proxyBase) {
+      blobPlaylist(direct).then((u) => {
+        if (!alive) { URL.revokeObjectURL(u); return; }
+        blobUrl = u; setSrc(u);
+      }).catch(() => fail());
+    } else if (step <= 2) {
+      setSrc(direct + (direct.includes('?') ? '&' : '?') + '_=' + Date.now());
+    } else {
+      const code = video.error && video.error.code;
+      toast(t('playErr') + (code ? ' (' + code + ')' : ''));
+    }
+  };
+  const arm = () => {
+    clearTimeout(watchdog);
+    watchdog = setTimeout(() => { if (video.readyState < 3) fail(); }, 12000);
+  };
+  const setSrc = (u) => {
+    video.removeAttribute('src');
+    video.innerHTML = '<source src="' + esc(u) +
+      '" type="application/vnd.apple.mpegurl">';
+    video.load(); arm(); tryPlay(video);
+  };
+  video.addEventListener('playing', () => clearTimeout(watchdog));
+  video.addEventListener('error', () => { if (video.readyState < 3) fail(); }, true);
+  video.addEventListener('ended', () => { if (blobUrl) { step = 0; fail(); } });
+  setSrc(direct);
+}
+function attachVod(video, kind, id, ext) {
+  const safariExts = ['mp4', 'm4v', 'mov'];
+  const order = safariExts.includes(String(ext).toLowerCase())
+    ? [ext] : ['mp4', ext]; // mkv/avi o Safari não toca: tenta a variante mp4
+  let i = 0, watchdog = null;
+  const setSrc = () => {
+    video.src = streamUrl(kind, id, order[i]);
+    clearTimeout(watchdog);
+    watchdog = setTimeout(() => {
+      if (video.readyState < 2 && i + 1 < order.length) { i++; setSrc(); }
+    }, 15000);
+    tryPlay(video);
+  };
+  video.addEventListener('loadeddata', () => clearTimeout(watchdog));
+  video.addEventListener('error', () => {
+    if (i + 1 < order.length) { i++; setSrc(); }
+    else {
+      const code = video.error && video.error.code;
+      toast(t('playErr') + ' (' + String(order[i]).toUpperCase() +
+        (code ? ' ' + code : '') + ')');
+    }
+  }, true);
+  setSrc();
 }
 
 /* ---------- TV AO VIVO ---------- */
@@ -547,13 +686,7 @@ function playLive(ch) {
     '<div class="infobar glass" id="infobar"><div class="ch">' + esc(ch.name) + '</div>' +
     '<div class="pr" id="infoprog">' + esc(t('loading')) + '</div></div></div>';
   const video = $('#video');
-  video.src = streamUrl('live', ch.stream_id, 'm3u8');
-  video.play().catch(() => {});
-  let triedTs = false;
-  video.addEventListener('error', () => {
-    if (!triedTs) { triedTs = true; video.src = streamUrl('live', ch.stream_id, 'ts'); video.play().catch(() => {}); }
-    else toast(t('playErr'));
-  }, true);
+  attachLive(video, ch); // HLS nativo; .ts o Safari não toca, sem essa reserva
 
   const controls = $('#controls'), infobar = $('#infobar');
   let idle = null;
@@ -1021,7 +1154,6 @@ function playVod(it, epCtx) {
     '</div></div></div></div>';
 
   const video = $('#video');
-  video.src = streamUrl(isSeries ? 'series' : 'movie', id, ext);
   let resumed = false;
   video.addEventListener('loadedmetadata', () => {
     $('#durtime').textContent = fmtTime(video.duration);
@@ -1031,12 +1163,7 @@ function playVod(it, epCtx) {
     resumed = true;
     setupTracks(video);
   });
-  video.play().catch(() => {});
-  let errored = false;
-  video.addEventListener('error', () => {
-    if (errored) return; errored = true;
-    toast(t('playErr') + ' (' + ext.toUpperCase() + ')');
-  }, true);
+  attachVod(video, isSeries ? 'series' : 'movie', id, ext);
 
   const controls = $('#controls');
   let idle = null;
