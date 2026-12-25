@@ -15,8 +15,13 @@
  * aparelho para o worker do próprio Michel e dele para a fonte.
  *
  * Travas: só GET/HEAD, só vindo da página do MY TV web (Origin/Referer),
- * pedido inicial só para a fonte aprovada (gt21.eu, caminho de stream)
+ * pedido inicial só para caminho de stream em host público (o host que o
+ * painel anuncia pode não ser gt21.eu; host privado sempre recusado)
  * e segmentos reescritos assinados com PROXY_SECRET (validade 6h).
+ * v7: busca com o mesmo User-Agent dos apps aprovados (VLC) — o painel
+ * recusou a playlist do navegador com 405 — e, se o endereço pedido
+ * recusar (403/404/405), tenta o caminho aprovado: HTTP no host da
+ * fonte e a variante de caminho sem /live (e vice-versa).
  * Não é um proxy aberto para o mundo e não guarda nada.
  */
 const ALLOWED_ORIGIN = 'https://michelrbdoliveira-blip.github.io';
@@ -92,23 +97,51 @@ export default {
         return new Response('assinatura vencida', { status: 403, headers: cors() });
       }
     } else {
-      // pedido inicial do app: só a fonte aprovada, só caminho de stream
-      if (dest.hostname !== SOURCE_HOST ||
-          !/^\/(live|movie|series)\//.test(dest.pathname)) {
+      // pedido inicial do app: só caminho de stream em host público
+      if (!/^\/(live|movie|series)\//.test(dest.pathname) &&
+          !/^\/[^/]+\/[^/]+\/\d+(\.[a-z0-9]+)?$/i.test(dest.pathname)) {
         return new Response('não', { status: 403, headers: cors() });
       }
     }
     const headers = new Headers();
     const range = request.headers.get('Range');
     if (range) headers.set('Range', range);
-    headers.set('User-Agent', 'MYTV-web/1.0');
+    headers.set('User-Agent', 'VLC/3.0.20 LibVLC/3.0.20');
     headers.set('Accept', '*/*');
-    let upstream;
-    try {
-      upstream = await fetch(dest.href, {
-        method: request.method, headers, redirect: 'follow'
-      });
-    } catch (e) {
+    // Caminhos a tentar na fonte, sem repetir: o pedido, o mesmo em HTTP
+    // (caminho aprovado dos apps) e a variante de caminho do painel.
+    const attempts = [dest.href];
+    const variant = (u) => {
+      const x = new URL(u);
+      const m = x.pathname.match(/^\/live\/(.+)$/);
+      if (m) { x.pathname = '/' + m[1]; return x.href; }
+      const r = x.pathname.match(/^\/([^/]+\/[^/]+\/\d+(?:\.[a-z0-9]+)?)$/i);
+      if (r) { x.pathname = '/live/' + r[1]; return x.href; }
+      return null;
+    };
+    if (!sig && !exp) {
+      const http = new URL(dest.href);
+      if (http.protocol === 'https:') {
+        http.protocol = 'http:';
+        if (http.port === '443') http.port = '';
+        attempts.push(http.href);
+      }
+      const v1 = variant(attempts[attempts.length - 1]);
+      if (v1) attempts.push(v1);
+      const v2 = variant(dest.href);
+      if (v2) attempts.push(v2);
+    }
+    let upstream = null;
+    for (const target of [...new Set(attempts)]) {
+      try {
+        upstream = await fetch(target, {
+          method: request.method, headers, redirect: 'follow'
+        });
+      } catch (e) { upstream = null; continue; }
+      if (upstream.ok || ![403, 404, 405].includes(upstream.status)) break;
+      try { await upstream.body?.cancel(); } catch (e) {}
+    }
+    if (!upstream) {
       return new Response('fonte não respondeu', { status: 502, headers: cors() });
     }
     const type = upstream.headers.get('Content-Type') || '';
