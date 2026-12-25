@@ -580,6 +580,31 @@ async function blobPlaylist(url) {
     { type: 'application/vnd.apple.mpegurl' });
   return URL.createObjectURL(blob);
 }
+/* Diagnóstico limpo na falha (sem login na tela): classifica a origem —
+   playlist recusada, segmentos HTTP, busca barrada (misto/CORS/redirect)
+   ou playlist boa com codec que o iOS não toca. Chrome no iPhone usa o
+   mesmo motor do Safari, então a causa é origem/formato, não o navegador. */
+async function probeLive(url) {
+  try {
+    const r = await fetch(url, { credentials: 'omit' });
+    if (!r.ok) return 'a fonte recusou a playlist (' + r.status + ')';
+    const text = await r.text();
+    if (!text.includes('#EXTM3U')) return 'a fonte não entregou playlist HLS';
+    const seg = text.split(/\r?\n/).map((s) => s.trim())
+      .find((s) => s && !s.startsWith('#'));
+    if (seg) {
+      const u = new URL(seg, r.url || url);
+      if (u.protocol === 'http:') {
+        return 'os pedaços do vídeo vêm em HTTP' +
+          (u.port && u.port !== '80' ? ' com porta própria' : '') +
+          ' e o iPhone barra em página HTTPS';
+      }
+    }
+    return 'a playlist veio boa; pode ser o codec do canal no iPhone';
+  } catch (e) {
+    return 'a busca da playlist foi barrada (redirect HTTP ou CORS)';
+  }
+}
 function attachLive(video, ch) {
   const direct = streamUrl('live', ch.stream_id, 'm3u8');
   let step = 0, alive = true, watchdog = null, blobUrl = null;
@@ -593,11 +618,12 @@ function attachLive(video, ch) {
         if (!alive) { URL.revokeObjectURL(u); return; }
         blobUrl = u; setSrc(u);
       }).catch(() => fail());
-    } else if (step <= 2) {
+    } else if (step === 2) {
+      setSrc(direct.replace(/\.m3u8$/, '')); // alguns painéis só assim
+    } else if (step === 3) {
       setSrc(direct + (direct.includes('?') ? '&' : '?') + '_=' + Date.now());
     } else {
-      const code = video.error && video.error.code;
-      toast(t('playErr') + (code ? ' (' + code + ')' : ''));
+      probeLive(direct).then((why) => { if (alive) toast(t('playErr') + ' ' + why + '.'); });
     }
   };
   const arm = () => {
@@ -721,7 +747,7 @@ function playLive(ch) {
     store.set('favorites', favorites); drawFav();
   };
   const playBtn = $('#playbtn');
-  playBtn.onclick = () => { video.paused ? video.play() : video.pause(); };
+  playBtn.onclick = () => { video.paused ? tryPlay(video) : video.pause(); };
   video.addEventListener('play', () => { playBtn.innerHTML = SVG.pause; });
   video.addEventListener('pause', () => { playBtn.innerHTML = SVG.play; wake(); });
   const zap = async (d) => {
@@ -1187,7 +1213,7 @@ function playVod(it, epCtx) {
   };
   $('#backbtn').onclick = leave;
   const playBtn = $('#playbtn');
-  playBtn.onclick = () => { video.paused ? video.play() : video.pause(); };
+  playBtn.onclick = () => { video.paused ? tryPlay(video) : video.pause(); };
   video.addEventListener('play', () => { playBtn.innerHTML = SVG.pause; });
   video.addEventListener('pause', () => {
     playBtn.innerHTML = SVG.play; wake();
