@@ -138,7 +138,9 @@ async function apiFetch(host, user, pass, action, extra) {
   try {
     const r = await fetch(url, { signal: ctl.signal, credentials: 'omit' });
     if (!r.ok) throw new Error('http ' + r.status);
-    return await r.json();
+    const j = await r.json();
+    if (typeof noteServerInfo === 'function') noteServerInfo(j);
+    return j;
   } finally { clearTimeout(timer); }
 }
 async function api(action, extra) {
@@ -155,8 +157,21 @@ async function api(action, extra) {
    uma reserva HTTPS própria (proxy-worker.js), o endereço dela fica só
    neste aparelho e o login nunca vai no link público nem no código. */
 let proxyBase = store.get('proxyBase', '');
-const streamUrl = (kind, id, ext) => {
-  const direct = 'https://gt21.eu/' + kind + '/' +
+/* O painel pode anunciar outra porta HTTPS p/ o stream (server_info);
+   guardamos só host/porta, nunca credencial a mais. */
+let streamHost = store.get('streamHost', '');
+function noteServerInfo(r) {
+  const si = r && r.server_info;
+  if (!si) return;
+  const port = String(si.https_port || '');
+  const host = String(si.url || '').replace(/^https?:\/\//, '').split('/')[0].split(':')[0];
+  if (host && /^\d+$/.test(port) && port !== '443') {
+    streamHost = 'https://' + host + ':' + port;
+    store.set('streamHost', streamHost);
+  }
+}
+const streamUrl = (kind, id, ext, altHost) => {
+  const direct = (altHost || 'https://gt21.eu') + '/' + kind + '/' +
     encodeURIComponent(creds.user) + '/' + encodeURIComponent(creds.pass) +
     '/' + id + '.' + ext;
   return proxyBase
@@ -571,8 +586,14 @@ function rewritePlaylist(text, finalUrl) {
 /* Reserva ao vivo: busca a playlist, sobe os segmentos para HTTPS e toca
    a cópia. Playlist ao vivo em blob não se renova sozinha, então o vigia
    busca de novo quando ela acaba/trava. */
+async function fetchTimeout(url, ms) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms || 8000);
+  try { return await fetch(url, { credentials: 'omit', signal: ctl.signal }); }
+  finally { clearTimeout(timer); }
+}
 async function blobPlaylist(url) {
-  const r = await fetch(url, { credentials: 'omit' });
+  const r = await fetchTimeout(url, 8000);
   if (!r.ok) throw new Error('http ' + r.status);
   const text = await r.text();
   if (!text.includes('#EXTM3U')) throw new Error('sem playlist');
@@ -586,49 +607,88 @@ async function blobPlaylist(url) {
    mesmo motor do Safari, então a causa é origem/formato, não o navegador. */
 async function probeLive(url) {
   try {
-    const r = await fetch(url, { credentials: 'omit' });
-    if (!r.ok) return 'a fonte recusou a playlist (' + r.status + ')';
+    const r = await fetchTimeout(url, 8000);
+    if (!r.ok) return 'A fonte recusou a playlist do canal (' + r.status + ').';
+    const finalUrl = r.url || url;
+    if (finalUrl.startsWith('http://')) {
+      return 'A fonte manda o canal para um endereço HTTP e o iPhone barra vídeo HTTP dentro de página HTTPS.';
+    }
     const text = await r.text();
-    if (!text.includes('#EXTM3U')) return 'a fonte não entregou playlist HLS';
-    const seg = text.split(/\r?\n/).map((s) => s.trim())
-      .find((s) => s && !s.startsWith('#'));
+    if (!text.includes('#EXTM3U')) return 'A fonte não entregou a playlist HLS deste canal.';
+    const lines = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    const seg = lines.find((s) => !s.startsWith('#'));
     if (seg) {
-      const u = new URL(seg, r.url || url);
+      const u = new URL(seg, finalUrl);
       if (u.protocol === 'http:') {
-        return 'os pedaços do vídeo vêm em HTTP' +
+        return 'Os pedaços do vídeo vêm em HTTP' +
           (u.port && u.port !== '80' ? ' com porta própria' : '') +
-          ' e o iPhone barra em página HTTPS';
+          ' e o iPhone barra em página HTTPS. Só uma reserva HTTPS resolve.';
       }
     }
-    return 'a playlist veio boa; pode ser o codec do canal no iPhone';
+    const codecs = (text.match(/CODECS="([^"]+)"/) || [])[1] || '';
+    if (/hev1|hvc1/i.test(codecs)) {
+      return 'A playlist veio boa, mas o canal está em HEVC, que este iPhone não tocou aqui.';
+    }
+    return 'A playlist veio boa em HTTPS; o iPhone recusou o formato/codec deste canal.';
   } catch (e) {
-    return 'a busca da playlist foi barrada (redirect HTTP ou CORS)';
+    if (e && e.name === 'AbortError') {
+      return 'A fonte demorou demais para entregar a playlist do canal.';
+    }
+    return 'O iPhone barrou a busca da playlist (a fonte redireciona para HTTP ou não libera CORS para a página).';
   }
+}
+/* Causa fixa na tela, com tentar de novo — toast some rápido demais e
+   ele só via o erro genérico (foto de 2026-12-25). Sem login na tela. */
+function showPlayError(video, why, retry) {
+  const stage = video.parentElement; if (!stage) { toast(t('playErr')); return; }
+  hidePlayError(video);
+  const box = document.createElement('div');
+  box.className = 'playerr'; box.id = 'playerr';
+  box.innerHTML = '<p>' + esc(t('playErr')) + '</p><p class="why">' + esc(why) + '</p>' +
+    '<div class="rowbtns"><button id="playerrclose">' + esc(t('close')) + '</button>' +
+    '<button class="primary" id="playerrretry">Tentar de novo</button></div>';
+  stage.appendChild(box);
+  box.querySelector('#playerrclose').onclick = (e) => { e.stopPropagation(); box.remove(); };
+  box.querySelector('#playerrretry').onclick = (e) => {
+    e.stopPropagation(); box.remove(); if (retry) retry();
+  };
+}
+function hidePlayError(video) {
+  const stage = video && video.parentElement;
+  const old = stage && stage.querySelector('#playerr');
+  if (old) old.remove();
 }
 function attachLive(video, ch) {
   const direct = streamUrl('live', ch.stream_id, 'm3u8');
-  let step = 0, alive = true, watchdog = null, blobUrl = null;
+  const alt = streamHost ? streamUrl('live', ch.stream_id, 'm3u8', streamHost) : '';
+  let step = 0, alive = true, watchdog = null, blobUrl = null, probeP = null;
   const cleanup = () => { alive = false; clearTimeout(watchdog); };
   video.addEventListener('emptied', cleanup);
   const fail = () => {
-    if (!alive) return;
+    if (!alive || step > 5) return;
+    if (!probeP) probeP = probeLive(direct); // causa em paralelo, sem esperar o fim
     step++;
     if (step === 1 && !proxyBase) {
       blobPlaylist(direct).then((u) => {
         if (!alive) { URL.revokeObjectURL(u); return; }
         blobUrl = u; setSrc(u);
       }).catch(() => fail());
-    } else if (step === 2) {
-      setSrc(direct.replace(/\.m3u8$/, '')); // alguns painéis só assim
+    } else if (step === 2 && alt && alt !== direct) {
+      setSrc(alt); // porta HTTPS que o próprio painel anunciou
     } else if (step === 3) {
+      setSrc(direct.replace(/\.m3u8$/, '')); // alguns painéis só assim
+    } else if (step === 4) {
       setSrc(direct + (direct.includes('?') ? '&' : '?') + '_=' + Date.now());
     } else {
-      probeLive(direct).then((why) => { if (alive) toast(t('playErr') + ' ' + why + '.'); });
+      clearTimeout(watchdog);
+      probeP.then((why) => {
+        if (alive) showPlayError(video, why, () => { step = 0; probeP = null; setSrc(direct); });
+      });
     }
   };
   const arm = () => {
     clearTimeout(watchdog);
-    watchdog = setTimeout(() => { if (video.readyState < 3) fail(); }, 12000);
+    watchdog = setTimeout(() => { if (video.readyState < 3) fail(); }, 9000);
   };
   const setSrc = (u) => {
     video.removeAttribute('src');
@@ -636,7 +696,7 @@ function attachLive(video, ch) {
       '" type="application/vnd.apple.mpegurl">';
     video.load(); arm(); tryPlay(video);
   };
-  video.addEventListener('playing', () => clearTimeout(watchdog));
+  video.addEventListener('playing', () => { clearTimeout(watchdog); hidePlayError(video); });
   video.addEventListener('error', () => { if (video.readyState < 3) fail(); }, true);
   video.addEventListener('ended', () => { if (blobUrl) { step = 0; fail(); } });
   setSrc(direct);
@@ -659,8 +719,11 @@ function attachVod(video, kind, id, ext) {
     if (i + 1 < order.length) { i++; setSrc(); }
     else {
       const code = video.error && video.error.code;
-      toast(t('playErr') + ' (' + String(order[i]).toUpperCase() +
-        (code ? ' ' + code : '') + ')');
+      showPlayError(video,
+        'Formato ' + String(order[i]).toUpperCase() +
+        (code ? ' (erro ' + code + ')' : '') +
+        ': o iPhone não tocou este arquivo direto da fonte.',
+        () => { i = 0; setSrc(); });
     }
   }, true);
   setSrc();
@@ -1403,6 +1466,12 @@ function boot() {
   });
 }
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // casca nova entra na hora: sem isso ele ficava na versão antiga do cache
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!reloaded) { reloaded = true; location.reload(); }
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+    .then((reg) => reg.update()).catch(() => {});
 }
 boot();
