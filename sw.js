@@ -2,9 +2,9 @@
    Nunca guarda login, listas, capas da fonte nem vídeo.
    Código (html/js/css) é rede-primeiro: versão nova entra na hora e
    ele não fica preso na casca antiga do cache. */
-const CACHE = 'my-tv-web-v5';
+const CACHE = 'my-tv-web-v6';
 const SHELL = [
-  '.', 'index.html', 'styles.css?v=5', 'app.js?v=5', 'manifest.webmanifest',
+  '.', 'index.html', 'styles.css?v=6', 'app.js?v=6', 'manifest.webmanifest?v=6', 'version.json',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
   'assets/abertura.mp4',
   'assets/icons/icone-tv.png', 'assets/icons/icone-filmes.png',
@@ -24,10 +24,10 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
   const isCode = e.request.mode === 'navigate' ||
-    /\.(html|js|css)$/.test(url.pathname);
+    /\.(html|js|css|json)$/.test(url.pathname);
   if (isCode) {
     e.respondWith(
-      fetch(e.request).then((res) => {
+      fetch(e.request, { cache: 'no-store' }).then((res) => {
         if (res && res.ok) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(e.request, copy));
