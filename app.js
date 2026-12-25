@@ -2,7 +2,7 @@
 /* MY TV web (iPhone) — mesma fonte aprovada dos apps; usuário e senha
    são digitados por ele e ficam só neste aparelho (localStorage).
    Nenhuma credencial embutida nesta página pública. */
-const WEB_VERSION = 'v6';
+const WEB_VERSION = 'v7';
 const FONTE_HOSTS = ['https://gt21.eu', 'http://gt21.eu'];
 const $ = (s, r) => (r || document).querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g,
@@ -250,26 +250,124 @@ function refreshServerInfo(force) {
   }
   return serverInfoPromise;
 }
-const directStreamUrl = (kind, id, ext, host) =>
-  (host || 'https://gt21.eu') + '/' + kind + '/' +
-  encodeURIComponent(creds.user) + '/' + encodeURIComponent(creds.pass) +
+/* v7 (foto 2026-12-25: "fonte recusou a playlist (405)"): o caminho
+   aprovado no Android/PC é HTTP no host da fonte com User-Agent VLC.
+   No navegador a página é HTTPS, então o stream precisa de um endereço
+   HTTPS que o painel realmente sirva — gt21.eu em HTTPS responde 405
+   ao /live (é a frente da API, não do stream). Ordem nova: endereço
+   anunciado pelo painel (server_info) primeiro, variantes de caminho
+   que painéis Xtream aceitam (/live/u/p/id.m3u8, /u/p/id.m3u8 e sem
+   extensão), rota que já tocou lembrada no aparelho e, se tudo falhar,
+   descoberta pela playlist que o próprio painel gera (get.php). */
+let streamTemplate = store.get('streamTemplate', null); // {origin,style} sem credencial
+const directStreamUrl = (kind, id, ext, host, style) =>
+  (host || 'https://gt21.eu') +
+  (style === 'rewrite' && kind === 'live'
+    ? '/' + encodeURIComponent(creds.user) + '/' + encodeURIComponent(creds.pass)
+    : '/' + kind + '/' + encodeURIComponent(creds.user) + '/' +
+      encodeURIComponent(creds.pass)) +
   '/' + id + (ext ? '.' + ext : '');
 const viaProxy = (direct) => proxyBase
   ? proxyBase.replace(/\/+$/, '') + '/?u=' + encodeURIComponent(direct)
   : direct;
 const streamUrl = (kind, id, ext, altHost) =>
   viaProxy(directStreamUrl(kind, id, ext, altHost));
-/* Endereços diretos a tentar, sem repetir: reserva própria primeiro
-   (se ligada), depois o host aprovado e os anunciados pelo painel. */
+function rememberRoute(url, kind) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' || (proxyBase && url.startsWith(proxyBase))) return;
+    const style = u.pathname.startsWith('/live/') || u.pathname.startsWith('/movie/') ||
+      u.pathname.startsWith('/series/') ? 'padrao' : 'rewrite';
+    store.set('streamRoute', { host: u.origin, style, kind });
+  } catch (e) {}
+}
+/* Endereços a tentar, sem repetir: reserva própria primeiro (buscando o
+   caminho HTTP aprovado, com o User-Agent dos apps), depois a rota que
+   já tocou, o host anunciado pelo painel e as variantes de caminho. */
 function streamCandidates(kind, id, ext, noExtToo) {
-  const hosts = [...new Set(['https://gt21.eu'].concat(streamHosts))];
+  const hosts = [...new Set(streamHosts.concat(['https://gt21.eu']))].slice(0, 4);
   const out = [];
-  if (proxyBase) out.push(viaProxy(directStreamUrl(kind, id, ext, hosts[0])));
-  hosts.forEach((h) => out.push(directStreamUrl(kind, id, ext, h)));
-  if (noExtToo) {
-    hosts.slice(0, 2).forEach((h) => out.push(directStreamUrl(kind, id, '', h)));
+  if (proxyBase) {
+    const tplHost = (streamTemplate && (streamTemplate.httpOrigin ||
+      (streamTemplate.origin || '').replace(/^https:/, 'http:'))) || 'http://gt21.eu';
+    out.push(viaProxy(directStreamUrl(kind, id, ext, tplHost,
+      streamTemplate && streamTemplate.style)));
   }
-  return [...new Set(out)];
+  const route = store.get('streamRoute', null);
+  if (route && route.kind === kind && /^https:\/\//.test(route.host || '')) {
+    out.push(directStreamUrl(kind, id, ext, route.host, route.style));
+  }
+  if (streamTemplate && streamTemplate.origin) {
+    out.push(directStreamUrl(kind, id, ext, streamTemplate.origin, streamTemplate.style));
+  }
+  hosts.forEach((h) => out.push(directStreamUrl(kind, id, ext, h)));
+  if (kind === 'live') {
+    hosts.slice(0, 2).forEach((h) => out.push(directStreamUrl(kind, id, ext, h, 'rewrite')));
+    if (noExtToo) {
+      hosts.slice(0, 2).forEach((h) => out.push(directStreamUrl(kind, id, '', h)));
+      out.push(directStreamUrl(kind, id, '', hosts[0], 'rewrite'));
+    }
+  }
+  return [...new Set(out)].slice(0, 10);
+}
+/* Descoberta pelo painel: get.php gera a playlist com o endereço real
+   do stream (host/porta/caminho que a fonte usa). Lê em fluxo até achar
+   a linha deste canal, guarda só o molde (host+estilo, sem credencial)
+   e devolve candidatos HTTPS desse molde. Não abre conexão de vídeo. */
+async function discoverStreamTemplate(id) {
+  const bases = [...new Set(['https://gt21.eu'].concat(streamHosts))].slice(0, 3);
+  const needle = new RegExp('/' + String(id).replace(/[^0-9]/g, '') + '(\\.|\\?|$)');
+  for (const host of bases) {
+    try {
+      const url = host + '/get.php?username=' + encodeURIComponent(creds.user) +
+        '&password=' + encodeURIComponent(creds.pass) +
+        '&type=m3u_plus&output=m3u8';
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 12000);
+      let text = '';
+      try {
+        const r = await fetch(url, { method: 'GET', credentials: 'omit',
+          cache: 'no-store', referrerPolicy: 'no-referrer', signal: ctl.signal });
+        if (!r.ok) continue;
+        if (r.body && r.body.getReader) {
+          const reader = r.body.getReader();
+          const dec = new TextDecoder();
+          let read = 0;
+          while (read < 8000000) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            read += value.length;
+            text += dec.decode(value, { stream: true });
+            if (needle.test(text)) { try { await reader.cancel(); } catch (e) {} break; }
+            if (text.length > 200000) text = text.slice(-100000);
+          }
+        } else {
+          text = (await r.text()).slice(0, 8000000);
+        }
+      } finally { clearTimeout(timer); }
+      const line = text.split(/\r?\n/).map((x) => x.trim())
+        .find((x) => /^https?:\/\//.test(x) && needle.test(x));
+      if (!line) continue;
+      const u = new URL(line);
+      if (!validStreamHost(u.hostname)) continue;
+      const style = u.pathname.startsWith('/live/') ? 'padrao' : 'rewrite';
+      const httpsOrigin = 'https://' + u.hostname +
+        (u.port && u.port !== '80' && u.port !== '443' ? ':' + u.port : '');
+      streamTemplate = { origin: httpsOrigin, style,
+        httpOrigin: u.protocol + '//' + u.host };
+      store.set('streamTemplate', streamTemplate);
+      const out = [directStreamUrl('live', id, 'm3u8', httpsOrigin, style)];
+      if (u.port && u.port !== '80' && u.port !== '443') {
+        out.push(directStreamUrl('live', id, 'm3u8', 'https://' + u.hostname, style));
+      }
+      if (proxyBase) {
+        out.unshift(viaProxy(directStreamUrl('live', id, 'm3u8',
+          u.protocol + '//' + u.host, style)));
+      }
+      return [...new Set(out)];
+    } catch (e) { /* tenta o próximo endereço */ }
+  }
+  return [];
 }
 
 const cache = { liveCats: null, liveByCat: {}, vodCats: {}, vodByCat: {}, vodAll: {}, epg: {} };
@@ -529,6 +627,7 @@ function screenHome() {
       creds = null; store.del('creds'); store.del('lastChannel');
       streamHosts = []; serverInfoAt = 0;
       store.del('streamHosts'); store.del('streamHost'); store.del('serverInfoAt');
+      store.del('streamRoute'); store.del('streamTemplate');
       Object.keys(cache).forEach((k) => { cache[k] = Array.isArray(cache[k]) ? [] : (typeof cache[k] === 'object' ? {} : null); });
       cache.liveCats = null;
       closeModal(); screenLogin();
@@ -698,7 +797,8 @@ function rewritePlaylist(text, finalUrl) {
 async function fetchTimeout(url, ms) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), ms || 8000);
-  try { return await fetch(url, { credentials: 'omit', signal: ctl.signal }); }
+  try { return await fetch(url, { method: 'GET', credentials: 'omit',
+      cache: 'no-store', referrerPolicy: 'no-referrer', signal: ctl.signal }); }
   finally { clearTimeout(timer); }
 }
 async function blobPlaylist(url) {
@@ -710,41 +810,62 @@ async function blobPlaylist(url) {
     { type: 'application/vnd.apple.mpegurl' });
   return URL.createObjectURL(blob);
 }
+async function blobPlaylistAny(urls) {
+  let last = null;
+  for (const u of urls.slice(0, 5)) {
+    try { return await blobPlaylist(u); } catch (e) { last = e; }
+  }
+  throw last || new Error('sem playlist');
+}
 /* Diagnóstico limpo na falha (sem login na tela): classifica a origem —
    playlist recusada, segmentos HTTP, busca barrada (misto/CORS/redirect)
    ou playlist boa com codec que o iOS não toca. Chrome no iPhone usa o
    mesmo motor do Safari, então a causa é origem/formato, não o navegador. */
 async function probeLive(url) {
   try {
-    const r = await fetchTimeout(url, 8000);
-    if (!r.ok) return 'A fonte recusou a playlist do canal (' + r.status + ').';
+    const r = await fetchTimeout(url, 5000);
+    if (!r.ok) return { status: r.status };
     const finalUrl = r.url || url;
     if (finalUrl.startsWith('http://')) {
-      return 'A fonte manda o canal para um endereço HTTP e o iPhone barra vídeo HTTP dentro de página HTTPS.';
+      return { why: 'A fonte manda o canal para um endereço HTTP e o iPhone barra vídeo HTTP dentro de página HTTPS.' };
     }
     const text = await r.text();
-    if (!text.includes('#EXTM3U')) return 'A fonte não entregou a playlist HLS deste canal.';
-    const lines = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-    const seg = lines.find((s) => !s.startsWith('#'));
+    if (!text.includes('#EXTM3U')) return { why: 'A fonte não entregou a playlist HLS deste canal.' };
+    const lines = text.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+    const seg = lines.find((x) => !x.startsWith('#'));
     if (seg) {
       const u = new URL(seg, finalUrl);
       if (u.protocol === 'http:') {
-        return 'Os pedaços do vídeo vêm em HTTP' +
+        return { why: 'Os pedaços do vídeo vêm em HTTP' +
           (u.port && u.port !== '80' ? ' com porta própria' : '') +
-          ' e o iPhone barra em página HTTPS. Só uma reserva HTTPS resolve.';
+          ' e o iPhone barra em página HTTPS. Só uma reserva HTTPS resolve.' };
       }
     }
     const codecs = (text.match(/CODECS="([^"]+)"/) || [])[1] || '';
     if (/hev1|hvc1/i.test(codecs)) {
-      return 'A playlist veio boa, mas o canal está em HEVC, que este iPhone não tocou aqui.';
+      return { why: 'A playlist veio boa, mas o canal está em HEVC, que este iPhone não tocou aqui.' };
     }
-    return 'A playlist veio boa em HTTPS; o iPhone recusou o formato/codec deste canal.';
+    return { why: 'A playlist veio boa em HTTPS; o iPhone recusou o formato/codec deste canal.' };
   } catch (e) {
-    if (e && e.name === 'AbortError') {
-      return 'A fonte demorou demais para entregar a playlist do canal.';
-    }
-    return 'O iPhone barrou a busca da playlist (a fonte redireciona para HTTP ou não libera CORS para a página).';
+    return { status: e && e.name === 'AbortError' ? 'demora' : 'barrado' };
   }
+}
+async function probeCandidates(urls) {
+  const codes = [];
+  for (const u of [...new Set(urls)].slice(0, 6)) {
+    const r = await probeLive(u);
+    if (r.why) return r.why;
+    codes.push(String(r.status));
+  }
+  if (codes.length && codes.every((c) => c === '405')) {
+    return 'A fonte recusou a playlist do canal (405) em todos os caminhos ' +
+      'do navegador. O caminho que os apps usam é HTTP com outra ' +
+      'identificação, que o iPhone não deixa a página imitar — a reserva ' +
+      'de vídeo faz esse caminho e entrega em HTTPS.';
+  }
+  return 'A fonte recusou a playlist do canal (' + codes.join(', ') +
+    ') nos caminhos do navegador. A reserva de vídeo faz o caminho dos ' +
+    'apps e entrega em HTTPS.';
 }
 /* Causa fixa na tela, com tentar de novo — toast some rápido demais e
    ele só via o erro genérico (foto de 2026-12-25). Sem login na tela. */
@@ -804,11 +925,12 @@ function attachLive(video, ch) {
   let candidates = streamCandidates('live', ch.stream_id, 'm3u8', true);
   let index = -1, attempt = 0, alive = true, watchdog = null, blobUrl = null;
   let played = false, stallRetries = 0, finished = false, deadline = null;
+  let discovered = false;
   /* Sem listener de 'emptied': remover o src entre tentativas dispara
      emptied e matava o fluxo (alive=false) antes do diagnóstico. */
   const isAlive = () => alive && video.isConnected;
   showPlayStatus(video, 'Tentando tocar o canal…');
-  deadline = setTimeout(() => { if (!played) finish(); }, 28000);
+  deadline = setTimeout(() => { if (!played) finish(); }, 45000);
   const setSrc = (u) => {
     attempt++;
     const mine = attempt;
@@ -825,7 +947,7 @@ function attachLive(video, ch) {
     showPlayStatus(video, 'Tentando tocar o canal… (caminho ' + attempt + ')');
     watchdog = setTimeout(() => {
       if (isAlive() && attempt === mine && video.readyState < 3) next();
-    }, 7000);
+    }, 6000);
     tryPlay(video);
   };
   const finish = () => {
@@ -836,15 +958,17 @@ function attachLive(video, ch) {
     try { video.pause(); } catch (e) {}
     // sonda com teto: a causa aparece em até ~6s, nunca fica sem texto
     Promise.race([
-      probeLive(directStreamUrl('live', ch.stream_id, 'm3u8')),
+      probeCandidates(candidates.filter((u) => u.startsWith('https://') &&
+        (!proxyBase || !u.startsWith(proxyBase)))),
       new Promise((r) => setTimeout(() => r(
-        'A fonte não entregou o canal a tempo para o iPhone (playlist/segmentos barrados ou lentos).'), 6000))
+        'A fonte não entregou o canal a tempo para o iPhone (playlist/segmentos barrados ou lentos).'), 20000))
     ]).then((why) => {
       if (!video.isConnected) return;
       showPlayError(video, why, () => {
         index = -1; played = false; stallRetries = 0; finished = false;
         candidates = streamCandidates('live', ch.stream_id, 'm3u8', true);
-        deadline = setTimeout(() => { if (!played) finish(); }, 28000);
+        deadline = setTimeout(() => { if (!played) finish(); }, 45000);
+        discovered = false;
         next();
       });
     });
@@ -853,9 +977,21 @@ function attachLive(video, ch) {
     if (!isAlive() || finished) return;
     index++;
     if (index < candidates.length) { setSrc(candidates[index]); return; }
+    if (!discovered) {
+      // endereço real do stream segundo o próprio painel (get.php)
+      discovered = true;
+      showPlayStatus(video, 'Procurando o caminho do canal na fonte…');
+      discoverStreamTemplate(ch.stream_id).then((found) => {
+        if (!isAlive() || finished) return;
+        const fresh = found.filter((u) => !candidates.includes(u));
+        if (fresh.length) { candidates = candidates.concat(fresh); next(); return; }
+        next();
+      }).catch(() => { if (isAlive() && !finished) next(); });
+      return;
+    }
     if (!proxyBase && !blobUrl) {
       // último caminho direto: playlist buscada e segmentos subidos p/ HTTPS
-      blobPlaylist(directStreamUrl('live', ch.stream_id, 'm3u8')).then((u) => {
+      blobPlaylistAny(candidates.filter((u) => u.startsWith('https://'))).then((u) => {
         if (!isAlive()) { URL.revokeObjectURL(u); return; }
         blobUrl = u; setSrc(u);
       }).catch(finish);
@@ -865,6 +1001,7 @@ function attachLive(video, ch) {
   };
   video.addEventListener('playing', () => {
     played = true; stallRetries = 0;
+    if (candidates[index]) rememberRoute(candidates[index], 'live');
     clearTimeout(watchdog); clearTimeout(deadline); hidePlayError(video);
   });
   video.addEventListener('waiting', () => {
@@ -890,7 +1027,7 @@ function attachLive(video, ch) {
     else if (played) { stallRetries = 0; setSrc(candidates[Math.max(0, index)]); }
   });
   // host/porta anunciados podem ter chegado depois do login guardado
-  Promise.race([refreshServerInfo(false), new Promise((r) => setTimeout(r, 4000))]).then(() => {
+  Promise.race([refreshServerInfo(false), new Promise((r) => setTimeout(r, 2500))]).then(() => {
     if (!isAlive()) return;
     candidates = streamCandidates('live', ch.stream_id, 'm3u8', true);
     next();
@@ -935,7 +1072,8 @@ function attachVod(video, kind, id, ext) {
     tryPlay(video);
   };
   video.addEventListener('loadeddata', () => { clearTimeout(watchdog); hidePlayError(video); });
-  video.addEventListener('playing', () => { clearTimeout(deadline); hidePlayError(video); });
+  video.addEventListener('playing', () => { clearTimeout(deadline); hidePlayError(video);
+    if (candidates[index]) rememberRoute(candidates[index], kind); });
   video.addEventListener('error', () => {
     if (isAlive() && !finished && video.readyState < 2) next();
   }, true);
@@ -1695,7 +1833,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!reloaded) { reloaded = true; location.reload(); }
   });
-  navigator.serviceWorker.register('sw.js?v=6', { updateViaCache: 'none' })
+  navigator.serviceWorker.register('sw.js?v=7', { updateViaCache: 'none' })
     .then((reg) => {
       reg.update();
       document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update(); });
