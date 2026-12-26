@@ -473,11 +473,11 @@ var seekArrastando = false, seekSegurarAte = 0, seekDur = 0, tocandoTipo = "";
 /* Barra sincronizada: TV manda posicao real ~1s; celular interpola
    entre atualizacoes (anda suave e certa), pausa congela, seek/+-30
    ancora no alvo ate a TV confirmar a posicao real. */
-var barraBase = -1, barraBaseEm = 0, barraPausado = false, barraItem = "", barraMostrada = -1;
+var barraBase = -1, barraBaseEm = 0, barraPausado = false, barraItem = "", barraMostrada = -1, barraAlvoVisto = -1;
 function barraPosAgora(){
   if (barraBase < 0) return -1;
   if (barraPausado) return barraBase;
-  var extra = Math.min(Date.now() - barraBaseEm, 4000); /* nao foge se estado atrasar */
+  var extra = Math.min(Date.now() - barraBaseEm, Date.now() < seekSegurarAte ? 9000 : 1200); /* seek: anda do alvo sem congelar; normal: nao foge */
   var pos = barraBase + Math.max(0, extra);
   if (seekDur > 0) pos = Math.min(pos, seekDur);
   return pos;
@@ -488,7 +488,7 @@ function pintarBarra(){
   var pos = barraPosAgora();
   if (pos < 0 || seekDur <= 0) return;
   /* nunca volta sozinha: so seek/pausa/troca de titulo reposicionam */
-  if (barraMostrada >= 0 && pos < barraMostrada && Date.now() >= seekSegurarAte) pos = barraMostrada;
+  if (barraMostrada >= 0 && pos < barraMostrada && Date.now() < seekSegurarAte) pos = barraMostrada;
   barraMostrada = pos;
   var pct = Math.min(pos, seekDur) / seekDur * 100;
   $("seek").value = Math.round(pct * 10);
@@ -498,14 +498,11 @@ function pintarBarra(){
 }
 function ancorarBarra(pos, pausado, snap){
   if (pos == null || pos < 0) return;
-  var previsto = barraPosAgora();
-  if (!snap && !pausado && previsto >= 0 && Math.abs(pos - previsto) <= 4000){
-    /* correcao suave: aproxima metade do erro, sem pulo nem voltar */
-    barraBase = previsto + (pos - previsto) / 2;
-  } else {
-    barraBase = pos;
-    if (snap || pausado) barraMostrada = pos;
-  }
+  /* fonte unica: posicao real da TV, ancorada exata (sem metade do
+     erro, que deixava celular atrasado da tela); interpola so ate
+     a proxima leitura (~500ms) */
+  barraBase = pos;
+  if (snap || pausado) barraMostrada = pos;
   barraBaseEm = Date.now();
   barraPausado = !!pausado;
   pintarBarra();
@@ -602,14 +599,19 @@ function aplicarEstado(e){
   seekDur = (ehFilme && dur > 0) ? dur : 0;
   $("seek").disabled = !(seekDur > 0);
   var itemId = ehFilme && e.tocando ? String(e.tocando.tipo) + ":" + String(e.tocando.id) : "";
-  if (!ehFilme){ barraBase = -1; barraMostrada = -1; barraItem = ""; }
+  if (!ehFilme){ barraBase = -1; barraMostrada = -1; barraItem = ""; barraAlvoVisto = -1; }
   else if (seekDur > 0 && !seekArrastando){
     var trocou = itemId !== barraItem;
     barraItem = itemId;
-    if (Date.now() < seekSegurarAte && !trocou){
-      /* esperando confirmacao do seek: so aceita estado perto do alvo */
-      if (Math.abs(pos - barraPosAgora()) <= 20000) ancorarBarra(pos, e.pausado, false);
-    } else ancorarBarra(pos, e.pausado, trocou || !!e.pausado);
+    if (typeof e.alvoMs === "number" && e.alvoMs >= 0 && !trocou){
+      /* TV buscando: marca o alvo UMA vez e deixa andar a partir dele
+         (reancorar o mesmo alvo a cada leitura congelava a barra) */
+      seekSegurarAte = Math.max(seekSegurarAte, Date.now() + 1500);
+      if (e.alvoMs !== barraAlvoVisto){ barraAlvoVisto = e.alvoMs; ancorarBarra(e.alvoMs, !!e.pausado, true); }
+      else barraPausado = !!e.pausado;
+    } else if (Date.now() < seekSegurarAte && !trocou){
+      if (Math.abs(pos - barraPosAgora()) <= 20000){ seekSegurarAte = 0; barraAlvoVisto = -1; ancorarBarra(pos, e.pausado, true); }
+    } else { barraAlvoVisto = -1; ancorarBarra(pos, e.pausado, trocou || !!e.pausado); }
   }
   $("t-total").textContent = seekDur > 0 ? fmtTempo(seekDur) : "--:--";
   $("seek-dica").textContent = seekDur > 0
@@ -634,13 +636,13 @@ function pollEstado(agoraMesmo){
     }).then(agendarPoll, agendarPoll);
   };
   if (agoraMesmo) ler();
-  else pollTimer = setTimeout(ler, (tocandoTipo === "filme" || tocandoTipo === "episodio") ? 1000 : 2500);
+  else pollTimer = setTimeout(ler, (tocandoTipo === "filme" || tocandoTipo === "episodio") ? 500 : 2500);
 }
 function agendarPoll(){
   if (!codigo) return;
   if (pollTimer) clearTimeout(pollTimer);
   var filme = tocandoTipo === "filme" || tocandoTipo === "episodio";
-  pollTimer = setTimeout(function(){ pollEstado(true); }, filme ? 1000 : 2500);
+  pollTimer = setTimeout(function(){ pollEstado(true); }, filme ? 500 : 2500);
 }
 function iniciar(){
   if (iniciado){ pollEstado(true); return; }
