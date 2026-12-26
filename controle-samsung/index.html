@@ -4,8 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MY TV Controle">
 <meta name="theme-color" content="#2a0a4a">
-<title>MY TV Controle — Samsung antiga</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<title>MY TV Controle</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,sans-serif;background:linear-gradient(180deg,#17082e,#2a0f4d 55%,#471a85);color:#f7f2ff;min-height:100vh;padding-bottom:92px}
@@ -68,6 +74,13 @@ nav button.on{color:#fff}nav button.on .ic{color:#b873ff}
 #parear input{width:100%;text-align:center;font-size:30px;letter-spacing:6px;padding:14px;border-radius:16px;border:1px solid rgba(184,115,255,.6);background:rgba(10,2,24,.5);color:#fff;outline:none;margin:16px 0}
 #parear button{width:100%;padding:16px;border:none;border-radius:16px;background:#7a33d9;color:#fff;font-size:17px;font-weight:800}
 #parear p{color:#dbcafe;line-height:1.5}
+#parear button.secundario{background:rgba(78,21,133,.55);border:1px solid rgba(184,115,255,.55)}
+#desconectado{display:none;margin:12px 14px 0;padding:14px 16px;border-radius:18px;border:1px solid rgba(255,179,194,.55);background:rgba(78,21,133,.65);text-align:center;color:#fff;font-weight:700}
+#desconectado button{margin-top:10px;width:100%;padding:15px;border:none;border-radius:16px;background:#7a33d9;color:#fff;font-size:17px;font-weight:800}
+#scanner{position:fixed;inset:0;z-index:40;background:#10041f;display:none;flex-direction:column;align-items:center;justify-content:center;padding:calc(env(safe-area-inset-top) + 18px) 18px calc(env(safe-area-inset-bottom) + 18px);text-align:center}
+#scanner video{width:min(92vw,480px);aspect-ratio:1;object-fit:cover;border-radius:24px;border:2px solid rgba(184,115,255,.7);background:#000}
+#scanner p{color:#dbcafe;line-height:1.5;max-width:420px}
+#scanner button{width:min(92vw,420px);padding:16px;border:1px solid rgba(184,115,255,.55);border-radius:16px;background:rgba(78,21,133,.65);color:#fff;font-size:17px;font-weight:800}
 #busca-geral{position:fixed;inset:0;z-index:15;background:linear-gradient(180deg,rgba(23,8,46,.98),rgba(71,26,133,.98));display:none;overflow-y:auto;padding:calc(env(safe-area-inset-top) + 16px) 14px 110px}
 #busca-geral.aberta{display:block}
 #busca-geral .caixa{max-width:760px;margin:0 auto}
@@ -83,13 +96,16 @@ button:active{transform:scale(.97)}
 <div class="titulo"><h1>MY TV <span>Remote</span></h1><div id="agora">Conectando na Samsung…</div></div>
 <button class="lupaBtn" aria-label="Buscar qualquer coisa" onclick="abrirBusca()"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><line x1="15.5" y1="15.5" x2="21" y2="21"/></svg></button>
 </header>
+<div id="desconectado">TV não encontrada — abra a MY TV nela, ou leia o QR de novo.<button onclick="abrirLeitorQr()">Ler QR da TV</button></div>
 
 <div id="parear"><div class="caixa">
 <div class="logo" style="width:76px;height:76px;border-radius:19px;margin:0 auto 12px"><svg width="38" height="38" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="#fff"/></svg></div>
-<h2>MY TV Samsung antiga</h2>
-<p>Digite o código que aparece embaixo na tela da TV, em “Controle no celular”.</p>
+<h2>MY TV Controle</h2>
+<p>Aponte a câmera para o QR que aparece na tela da TV.</p>
+<button onclick="abrirLeitorQr()">Ler QR da TV</button>
+<p>Ou digite o código que aparece embaixo do QR na TV.</p>
 <input id="codigo" inputmode="numeric" autocomplete="off" placeholder="00000-00000" maxlength="11">
-<button onclick="parear()">Conectar</button>
+<button class="secundario" onclick="parear()">Conectar com o código</button>
 <p id="parear-erro" style="color:#ffb3c2"></p>
 </div></div>
 
@@ -140,6 +156,16 @@ button:active{transform:scale(.97)}
 <button data-pag="controle" onclick="abrirPag('controle')"><span class="ic"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2.5" width="8" height="19" rx="3"/><circle cx="12" cy="8" r="2.2"/><path d="M10.5 15h3M12 13.5v3"/></svg></span>Controle</button>
 </nav>
 <div id="toast"></div>
+<div id="scanner">
+<h2 style="margin:0 0 12px">Ler QR da TV</h2>
+<video id="scan-video" playsinline muted></video>
+<canvas id="scan-canvas" style="display:none"></canvas>
+<p id="scan-status">Abrindo a câmera…</p>
+<button onclick="fecharLeitorQr()">Cancelar</button>
+</div>
+<!-- jsQR 1.4.0 (Apache-2.0), copia local: ver jsQR-LICENSE.txt.
+     So entra quando o navegador nao tem BarcodeDetector de QR. -->
+<script src="jsQR.js"></script>
 
 <script>
 "use strict";
@@ -229,18 +255,136 @@ function erroTexto(e){
   return e.message;
 }
 
+function parearComCodigo(c){
+  codigo = c;
+  return ponte("GET", "/estado").then(function(e){
+    try { localStorage.setItem("mytv_samsung_codigo", codigo); } catch (e2) {}
+    $("parear").style.display = "none";
+    $("desconectado").style.display = "none";
+    desconectadoDeclarado = false; jaConectou = false; vivoEm = 0;
+    ultimoHb = null; ultimoBoot = null; inicioBusca = Date.now();
+    aplicarEstado(e); iniciar();
+    toast("Conectado na Samsung");
+  });
+}
 function parear(){
   var c = $("codigo").value.replace(/\D/g, "");
   if (c.length !== 10){ $("parear-erro").textContent = "O código tem 10 números, como aparece na TV."; return; }
-  codigo = c;
-  ponte("GET", "/estado").then(function(e){
-    localStorage.setItem("mytv_samsung_codigo", codigo);
-    $("parear").style.display = "none";
-    aplicarEstado(e); iniciar();
-  }).catch(function(e){
+  parearComCodigo(c).catch(function(e){
     $("parear-erro").textContent = erroTexto(e);
   });
 }
+/* Leitor de QR: camera do celular le o QR da TV e extrai o codigo.
+   BarcodeDetector quando existe; jsQR local como reserva (iPhone). */
+// QR_CODIGO_BEGIN
+function extrairCodigoQr(bruto){
+  var texto = String(bruto || "").trim();
+  if (!texto) return "";
+  try {
+    var u = new URL(texto);
+    var c = (u.searchParams.get("c") || u.searchParams.get("codigo") || "").replace(/\D/g, "");
+    if (c.length === 10) return c;
+  } catch (e) {}
+  var m = texto.match(/(?:^|\D)(\d{5})[- ]?(\d{5})(?:\D|$)/);
+  return m ? m[1] + m[2] : "";
+}
+// QR_CODIGO_END
+var scanStream = null, scanTimer = 0, scanAtivo = false;
+function pararCamera(){
+  scanAtivo = false;
+  if (scanTimer){ clearTimeout(scanTimer); scanTimer = 0; }
+  if (scanStream){ scanStream.getTracks().forEach(function(t){ t.stop(); }); scanStream = null; }
+  var v = $("scan-video");
+  try { v.pause(); } catch (e) {}
+  v.srcObject = null;
+}
+function fecharLeitorQr(){
+  pararCamera();
+  $("scanner").style.display = "none";
+}
+function qrLido(bruto){
+  var c = extrairCodigoQr(bruto);
+  if (!c){
+    $("scan-status").textContent = "Esse QR não é o da MY TV. Aponte para o QR da tela da TV.";
+    return false;
+  }
+  fecharLeitorQr();
+  $("codigo").value = c.slice(0, 5) + "-" + c.slice(5);
+  parearComCodigo(c).catch(function(e){
+    $("parear").style.display = "flex";
+    $("parear-erro").textContent = erroTexto(e);
+  });
+  return true;
+}
+function detectorQr(){
+  if (!("BarcodeDetector" in window)) return Promise.resolve(null);
+  try {
+    var d = new BarcodeDetector({formats: ["qr_code"]});
+    if (typeof BarcodeDetector.getSupportedFormats !== "function") return Promise.resolve(d);
+    return BarcodeDetector.getSupportedFormats().then(function(f){
+      return f.indexOf("qr_code") >= 0 ? d : null;
+    }).catch(function(){ return null; });
+  } catch (e) { return Promise.resolve(null); }
+}
+function cicloLeitura(detector){
+  if (!scanAtivo) return;
+  var v = $("scan-video");
+  var proximo = function(){ if (scanAtivo) scanTimer = setTimeout(function(){ cicloLeitura(detector); }, 160); };
+  if (!v.videoWidth){ proximo(); return; }
+  if (detector){
+    detector.detect(v).then(function(codigos){
+      if (!scanAtivo) return;
+      for (var i = 0; i < codigos.length; i++)
+        if (qrLido(codigos[i].rawValue)) return;
+      proximo();
+    }).catch(proximo);
+    return;
+  }
+  if (typeof jsQR !== "function"){ proximo(); return; }
+  var lado = Math.min(v.videoWidth, v.videoHeight, 720);
+  var cv = $("scan-canvas");
+  cv.width = lado; cv.height = lado;
+  var ctx = cv.getContext("2d", {willReadFrequently: true});
+  ctx.drawImage(v, (v.videoWidth - lado) / 2, (v.videoHeight - lado) / 2, lado, lado, 0, 0, lado, lado);
+  try {
+    var img = ctx.getImageData(0, 0, lado, lado);
+    var achado = jsQR(img.data, lado, lado, {inversionAttempts: "attemptBoth"});
+    if (achado && qrLido(achado.data)) return;
+  } catch (e) {}
+  proximo();
+}
+function abrirLeitorQr(){
+  $("scanner").style.display = "flex";
+  $("scan-status").textContent = "Abrindo a câmera…";
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    $("scan-status").textContent = "Este navegador não abriu a câmera aqui. Sem problema: digite o código que aparece na TV.";
+    return;
+  }
+  scanAtivo = true;
+  Promise.all([
+    navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {facingMode: {ideal: "environment"}, width: {ideal: 1280}, height: {ideal: 1280}}
+    }),
+    detectorQr()
+  ]).then(function(partes){
+    if (!scanAtivo){ partes[0].getTracks().forEach(function(t){ t.stop(); }); return; }
+    scanStream = partes[0];
+    var v = $("scan-video");
+    v.srcObject = scanStream;
+    $("scan-status").textContent = "Aponte para o QR da tela da TV.";
+    return v.play().then(function(){ cicloLeitura(partes[1]); });
+  }).catch(function(err){
+    scanAtivo = false;
+    var negado = err && (err.name === "NotAllowedError" || err.name === "SecurityError");
+    $("scan-status").textContent = negado
+      ? "A câmera ficou bloqueada. Libere a câmera para esta página, ou cancele e digite o código da TV."
+      : "Não consegui abrir a câmera. Cancele e digite o código que aparece na TV.";
+  });
+}
+document.addEventListener("visibilitychange", function(){
+  if (document.hidden && scanStream) fecharLeitorQr();
+});
 function enviarLogin(){
   var usuario = $("login-usuario").value.trim();
   var senha = $("login-senha").value;
@@ -285,6 +429,7 @@ function marcarVivo(){
   vivoEm = Date.now(); jaConectou = true;
   if (desconectadoDeclarado){
     desconectadoDeclarado = false;
+    $("desconectado").style.display = "none";
     if ($("agora").textContent.indexOf("TV não encontrada") === 0)
       $("agora").textContent = "Conectado na Samsung";
   }
@@ -299,6 +444,7 @@ function verificarSilencio(){
   if (Date.now() > prazoDesconexao()){
     desconectadoDeclarado = true;
     $("agora").textContent = "TV não encontrada — abra a MY TV nela";
+    $("desconectado").style.display = "block";
   }
 }
 function aplicarEstado(e){
