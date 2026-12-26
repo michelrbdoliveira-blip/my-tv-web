@@ -56,7 +56,7 @@ nav button.on{color:#fff}nav button.on .ic{color:#b873ff}
 .fileira button.grande{padding:18px 34px;font-size:20px;background:#7a33d9}
 .barra{background:rgba(78,21,133,.5);border:1px solid rgba(184,115,255,.4);border-radius:20px;padding:16px 18px 12px;margin:6px 0 14px}
 .barra .tempos{display:flex;justify-content:space-between;font-size:14px;color:#dbcafe;margin-bottom:8px}
-.barra input[type=range]{width:100%;height:40px;accent-color:#b873ff}
+.barra input[type=range]{width:100%;height:48px;accent-color:#b873ff;touch-action:none}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:104px;z-index:30;background:#7a33d9;color:#fff;padding:12px 20px;border-radius:999px;font-weight:700;font-size:15px;opacity:0;pointer-events:none;transition:opacity .25s;max-width:92vw;text-align:center}
 #loginTv{position:fixed;inset:0;z-index:19;background:linear-gradient(180deg,#17082e,#471a85);display:none;align-items:center;justify-content:center;padding:24px}
 #loginTv .caixa{background:rgba(78,21,133,.6);border:1px solid rgba(184,115,255,.5);border-radius:24px;padding:28px 24px;max-width:380px;width:100%;text-align:center}
@@ -117,7 +117,7 @@ button:active{transform:scale(.97)}
 <section class="pagina" id="pag-controle">
 <div class="barra"><div class="tempos"><span id="t-atual">--:--</span><span id="t-total">--:--</span></div>
 <input type="range" id="seek" min="0" max="1000" value="0" disabled>
-<div style="text-align:center;color:#c9a8f5;font-size:13px">Arraste para avançar ou voltar no filme/episódio</div></div>
+<div id="seek-dica" style="text-align:center;color:#c9a8f5;font-size:13px">Arraste para avançar ou voltar no filme/episódio</div></div>
 <div class="fileira"><button class="grande" onclick="tecla('pausa')"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg> Pausar / Continuar</button></div>
 <div class="fileira"><button onclick="tecla('-30')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5v6h6"/><path d="M4.5 11a8 8 0 1 1-1 5"/></svg> 30s</button><button onclick="tecla('+30')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v6h-6"/><path d="M19.5 11a8 8 0 1 0 1 5"/></svg> 30s</button>
 <button onclick="tecla('canal-')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M9 12.5h6"/></svg> Canal</button><button onclick="tecla('canal+')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M12 9.5v6M9 12.5h6"/></svg> Canal</button></div>
@@ -259,6 +259,7 @@ function trocarTv(){
   $("parear").style.display = "flex";
 }
 var catalogoPedido = false;
+var seekArrastando = false, seekSegurarAte = 0, seekDur = 0;
 function aplicarEstado(e){
   estado = e;
   var fresco = e && e.online && (Date.now() - (e.ts || 0) <= 20000);
@@ -273,9 +274,19 @@ function aplicarEstado(e){
     ? (velho ? "Último: " : "Tocando: ") + (e.tocando.num ? e.tocando.num + " · " : "") + e.tocando.nome
     : "Conectado na Samsung";
   var dur = e.duracaoMs || 0, pos = e.posicaoMs || 0;
-  $("seek").disabled = !(dur > 0);
-  if (dur > 0) $("seek").value = Math.round(pos / dur * 1000);
-  $("t-atual").textContent = fmtTempo(pos); $("t-total").textContent = fmtTempo(dur);
+  if (dur > 0) seekDur = dur;
+  if (e.tocando && e.tocando.tipo === "canal") seekDur = 0;
+  $("seek").disabled = !(seekDur > 0);
+  var segurando = seekArrastando || Date.now() < seekSegurarAte;
+  if (!segurando){
+    if (seekDur > 0) $("seek").value = Math.round(pos / seekDur * 1000);
+    $("t-atual").textContent = fmtTempo(pos);
+  }
+  $("t-total").textContent = fmtTempo(seekDur);
+  var ehFilme = e.tocando && e.tocando.tipo && e.tocando.tipo !== "canal";
+  $("seek-dica").textContent = seekDur > 0
+    ? "Arraste para avançar ou voltar no filme/episódio"
+    : (ehFilme ? "Carregando o tempo do filme…" : "Arraste para avançar ou voltar no filme/episódio");
 }
 function fmtTempo(ms){
   if (!ms) return "--:--";
@@ -284,7 +295,7 @@ function fmtTempo(ms){
 }
 function iniciar(){
   ponte("GET","/estado").then(aplicarEstado).catch(function(){ aplicarEstado(null); });
-  setInterval(function(){ if (codigo) ponte("GET","/estado").then(aplicarEstado).catch(function(){ aplicarEstado(null); }); }, 4000);
+  setInterval(function(){ if (codigo) ponte("GET","/estado").then(aplicarEstado).catch(function(){ aplicarEstado(null); }); }, 2000);
 }
 function abrirPag(p){
   pagina = p;
@@ -395,11 +406,23 @@ function tecla(t){
     else if (a.msg) toast(a.msg);
   }).catch(function(e){ toast(erroTexto(e)); });
 }
+function seekAlvoMs(){ return Math.round(Number($("seek").value) / 1000 * seekDur); }
+$("seek").addEventListener("pointerdown", function(){ seekArrastando = true; });
+$("seek").addEventListener("touchstart", function(){ seekArrastando = true; }, {passive:true});
+$("seek").addEventListener("input", function(){
+  seekArrastando = true;
+  if (seekDur > 0) $("t-atual").textContent = fmtTempo(seekAlvoMs());
+});
 $("seek").addEventListener("change", function(){
   var fracao = Number($("seek").value) / 1000;
-  comando({acao:"seek", fracao:fracao}, true).then(function(a){
+  var alvoMs = seekDur > 0 ? seekAlvoMs() : -1;
+  seekArrastando = false;
+  seekSegurarAte = Date.now() + 6000;
+  if (alvoMs >= 0) $("t-atual").textContent = fmtTempo(alvoMs);
+  comando({acao:"seek", fracao:fracao, alvoMs:alvoMs}, true).then(function(a){
+    seekSegurarAte = Date.now() + 2500;
     toast(a.ok ? (a.msg || "Pronto") : (a.msg || "A TV não deixou buscar."));
-  }).catch(function(e){ toast(erroTexto(e)); });
+  }).catch(function(e){ seekSegurarAte = 0; toast(erroTexto(e)); });
 });
 
 function carregarGuia(offset){
