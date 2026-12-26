@@ -68,6 +68,15 @@ nav button.on{color:#fff}nav button.on .ic{color:#b873ff}
 .barra input[type=range]::-moz-range-track{height:14px;border-radius:999px;background:#3a1a6e}
 .barra input[type=range]::-moz-range-progress{height:14px;border-radius:999px;background:#d18cff}
 .barra input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;background:#fff;border:4px solid #b873ff}
+.tocandoAgora{background:rgba(78,21,133,.5);border:1px solid rgba(184,115,255,.4);border-radius:24px;padding:18px 18px 14px;margin:6px 0 14px;text-align:center}
+.tocandoAgora .capaGrande{width:min(72vw,300px);aspect-ratio:2/3;margin:0 auto;border-radius:18px;overflow:hidden;background:rgba(20,5,40,.75);border:1px solid rgba(184,115,255,.35)}
+.tocandoAgora .capaGrande img{width:100%;height:100%;object-fit:contain;display:block}
+.tocandoAgora .nomeFilme{font-size:19px;font-weight:800;line-height:1.3;margin:14px 0 4px}
+.tocandoAgora .barra{background:none;border:none;padding:8px 2px 0;margin:0}
+.tocandoAgora .fileira{margin:8px 0 2px}
+.tocandoAgora .fileira button{flex:1;padding:16px 8px}
+.tocandoAgora .fileira button.pausaGrande{flex:1.3;background:#7a33d9;font-size:18px}
+.tocandoAgora .volNivel{align-self:center;min-width:92px;color:#dbcafe;font-weight:700}
 #vol-nivel{text-align:center;color:#dbcafe;font-weight:700;min-height:22px;margin:2px 0 8px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:104px;z-index:30;background:#7a33d9;color:#fff;padding:12px 20px;border-radius:999px;font-weight:700;font-size:15px;opacity:0;pointer-events:none;transition:opacity .25s;max-width:92vw;text-align:center}
 #loginTv{position:fixed;inset:0;z-index:19;background:linear-gradient(180deg,#17082e,#471a85);display:none;align-items:center;justify-content:center;padding:24px}
@@ -142,9 +151,15 @@ button:active{transform:scale(.97)}
 <section class="pagina" id="pag-series"></section>
 <section class="pagina" id="pag-guia"></section>
 <section class="pagina" id="pag-controle">
+<div class="tocandoAgora" id="tocando-agora" style="display:none">
+<div class="capaGrande"><img id="tocando-capa" alt=""></div>
+<div class="nomeFilme" id="tocando-nome"></div>
 <div class="barra" id="barra-seek" style="display:none"><div class="tempos"><span id="t-atual">--:--</span><span id="t-total">--:--</span></div>
 <input type="range" id="seek" min="0" max="1000" value="0" disabled>
-<div id="seek-dica" style="text-align:center;color:#c9a8f5;font-size:13px">Arraste para avançar ou voltar no filme/episódio</div></div>
+<div id="seek-dica" style="text-align:center;color:#c9a8f5;font-size:13px">Arraste para avançar ou voltar</div></div>
+<div class="fileira"><button onclick="tecla('-30')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5v6h6"/><path d="M4.5 11a8 8 0 1 1-1 5"/></svg> 30s</button><button class="pausaGrande" aria-label="Pausar ou continuar" onclick="tecla('pausa')"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg></button><button onclick="tecla('+30')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v6h-6"/><path d="M19.5 11a8 8 0 1 0 1 5"/></svg> 30s</button></div>
+<div class="fileira"><button aria-label="Diminuir volume" onclick="tecla('vol-')"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4h3l5 4V6l-5 4H4z" fill="currentColor" stroke="none"/><path d="M15 12h6"/></svg></button><span class="volNivel vol-nivel-txt"></span><button aria-label="Aumentar volume" onclick="tecla('vol+')"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4h3l5 4V6l-5 4H4z" fill="currentColor" stroke="none"/><path d="M18 9v6M15 12h6"/></svg></button></div>
+</div>
 <div class="fileira"><button class="grande" onclick="tecla('pausa')"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg> Pausar / Continuar</button></div>
 <div class="fileira"><button id="btn-menos30" style="display:none" onclick="tecla('-30')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5v6h6"/><path d="M4.5 11a8 8 0 1 1-1 5"/></svg> 30s</button><button id="btn-mais30" style="display:none" onclick="tecla('+30')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v6h-6"/><path d="M19.5 11a8 8 0 1 0 1 5"/></svg> 30s</button>
 <button onclick="tecla('canal-')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M9 12.5h6"/></svg> Canal</button><button onclick="tecla('canal+')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M12 9.5v6M9 12.5h6"/></svg> Canal</button></div>
@@ -555,7 +570,7 @@ function prazoDesconexao(){
 }
 function limparFantasma(){
   tocandoTipo = ""; barraBase = -1; barraMostrada = -1; barraItem = ""; seekDur = 0; barraAmostraTs = 0; relogioAmostras = []; relogioOffset = null;
-  $("barra-seek").style.display = "none";
+  $("barra-seek").style.display = "none"; $("tocando-agora").style.display = "none";
   $("btn-menos30").style.display = "none"; $("btn-mais30").style.display = "none";
   $("loginTv").style.display = "none";
   catalogoPedido = false;
@@ -610,7 +625,7 @@ function aplicarEstado(e){
     return;
   }
   estado = e;
-  if (typeof e.volume === "number" && e.volume >= 0) $("vol-nivel").textContent = "Volume " + e.volume;
+  if (typeof e.volume === "number" && e.volume >= 0){ $("vol-nivel").textContent = "Volume " + e.volume; var vns=document.querySelectorAll(".vol-nivel-txt"); for(var vi=0;vi<vns.length;vi++) vns[vi].textContent="Volume "+e.volume; }
   var fresco = Date.now() - vivoEm <= 10000 && jaConectou;
   var precisaLogin = fresco && (e.logado === false || e.tela === "login");
   if (precisaLogin && $("loginTv").style.display !== "flex") preencherLoginLembrado();
@@ -627,6 +642,8 @@ function aplicarEstado(e){
   tocandoTipo = (e.tela === "tocando" && e.tocando && e.tocando.tipo) || "";
   var ehFilme = tocandoTipo === "filme" || tocandoTipo === "episodio";
   $("barra-seek").style.display = ehFilme ? "block" : "none";
+  $("tocando-agora").style.display = ehFilme ? "block" : "none";
+  if (ehFilme && e.tocando){ $("tocando-nome").textContent = e.tocando.nome || ""; var capa=$("tocando-capa"); if (e.tocando.icone && capa.getAttribute("src") !== e.tocando.icone) capa.src = e.tocando.icone; capa.style.display = e.tocando.icone ? "block" : "none"; }
   $("btn-menos30").style.display = ehFilme ? "" : "none";
   $("btn-mais30").style.display = ehFilme ? "" : "none";
   var dur = e.duracaoMs || 0, pos = e.posicaoMs || 0;
