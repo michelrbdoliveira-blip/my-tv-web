@@ -657,8 +657,12 @@ $("seek").addEventListener("input", function(){
   seekArrastando = true;
   if (seekDur > 0) $("t-atual").textContent = fmtTempo(seekAlvoMs());
 });
-$("seek").addEventListener("change", function(){
+var seekUltimoEnvio = {valor:-1, em:0};
+function enviarSeek(){
   if (tocandoTipo !== "filme" && tocandoTipo !== "episodio") return;
+  var valor = Number($("seek").value);
+  if (valor === seekUltimoEnvio.valor && Date.now() - seekUltimoEnvio.em < 1500) return;
+  seekUltimoEnvio = {valor:valor, em:Date.now()};
   var fracao = Number($("seek").value) / 1000;
   var alvoMs = seekDur > 0 ? seekAlvoMs() : -1;
   seekArrastando = false;
@@ -668,7 +672,10 @@ $("seek").addEventListener("change", function(){
     seekSegurarAte = Date.now() + 2500;
     toast(a.ok ? (a.msg || "Pronto") : (a.msg || "A TV não deixou buscar."));
   }).catch(function(e){ seekSegurarAte = 0; toast(erroTexto(e)); });
-});
+}
+$("seek").addEventListener("change", enviarSeek);
+$("seek").addEventListener("pointerup", enviarSeek);
+$("seek").addEventListener("touchend", enviarSeek);
 
 function carregarGuia(offset){
   var el = $("pag-guia");
