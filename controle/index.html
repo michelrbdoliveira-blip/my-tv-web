@@ -4,12 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MY TV Remote">
+<meta name="theme-color" content="#2a0a4a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icone.png">
 <title>MY TV Remote</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,sans-serif;background:linear-gradient(180deg,#17082e,#471a85);color:#f7f2ff;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
 .caixa{background:rgba(78,21,133,.6);border:1px solid rgba(184,115,255,.5);border-radius:24px;padding:28px 24px;max-width:380px;width:100%}
-h1{margin:0 0 6px;font-size:26px}h1 span{color:#b873ff}
+h1{margin:0 0 6px;font-size:26px}.icone{width:84px;height:84px;border-radius:21px;display:block;margin-bottom:14px}h1 span{color:#b873ff}
 p{color:#dbcafe;line-height:1.45}
 label{display:block;font-weight:700;margin:16px 0 6px}
 input{width:100%;padding:15px;border-radius:16px;border:1px solid rgba(184,115,255,.6);background:rgba(10,2,24,.5);color:#fff;font-size:18px;outline:none}
@@ -18,6 +24,7 @@ button{width:100%;padding:17px;margin-top:20px;border:none;border-radius:16px;ba
 </head>
 <body>
 <div class="caixa">
+<img class="icone" src="icone.png" alt="">
 <h1>MY TV <span>Remote</span></h1>
 <p>Na TV, abra o <b>MY TV Remote</b> e veja em <b>Preferências &gt; Controle remoto</b> o endereço e o código. O celular precisa estar no mesmo Wi-Fi da TV.</p>
 <label>Endereço da TV</label>
