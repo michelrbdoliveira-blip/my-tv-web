@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2a0a4a">
+<title>MY TV Controle — Samsung antiga</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,sans-serif;background:linear-gradient(180deg,#17082e,#2a0f4d 55%,#471a85);color:#f7f2ff;min-height:100vh;padding-bottom:92px}
+header{display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:5;background:rgba(23,8,46,.94);padding:calc(env(safe-area-inset-top) + 14px) 16px 10px;border-bottom:1px solid rgba(184,115,255,.35)}
+.logo{width:42px;height:42px;border-radius:11px;background:linear-gradient(135deg,#7a33d9,#b873ff);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+header .titulo{flex:1;min-width:0}
+h1{margin:0;font-size:22px}h1 span{color:#b873ff}
+#agora{font-size:13px;color:#dbcafe;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lupaBtn{flex:0 0 auto;width:48px;height:48px;border-radius:16px;border:1px solid rgba(184,115,255,.55);background:rgba(78,21,133,.55);color:#fff;display:flex;align-items:center;justify-content:center}
+main{padding:14px;max-width:760px;margin:0 auto}
+.pagina{display:none}.pagina.ativa{display:block}
+.cats{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 12px;scrollbar-width:none}
+.cats::-webkit-scrollbar{display:none}
+.chip{flex:0 0 auto;padding:9px 15px;border-radius:999px;border:1px solid rgba(184,115,255,.45);background:rgba(78,21,133,.5);color:#dbcafe;font-size:14px;font-weight:600}
+.chip.on{background:#7a33d9;color:#fff;border-color:#fff}
+.lista{display:flex;flex-direction:column;gap:8px}
+.linha{display:flex;gap:8px}
+.canal{flex:1;display:flex;align-items:center;gap:12px;text-align:left;padding:12px 14px;border-radius:16px;border:1px solid rgba(184,115,255,.3);background:rgba(78,21,133,.45);color:#fff;font-size:16px;font-weight:600;min-width:0}
+.canal small{display:block;color:#c9a8f5;font-weight:400;font-size:12px;margin-top:2px}
+.canal img{width:44px;height:44px;object-fit:contain;border-radius:10px;background:rgba(0,0,0,.25);flex:0 0 auto}
+.canal .nome{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.estrela{flex:0 0 auto;width:56px;border-radius:16px;border:1px solid rgba(184,115,255,.3);background:rgba(78,21,133,.45);color:#c9a8f5;font-size:26px}
+.estrela.on{color:#ffd54f;border-color:#ffd54f}
+.grade{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+@media(min-width:560px){.grade{grid-template-columns:repeat(4,1fr)}}
+.capa{border:none;padding:0;background:none;color:#fff;text-align:left}
+.capa .img{position:relative;aspect-ratio:2/3;border-radius:14px;overflow:hidden;background:rgba(20,5,40,.75);border:1px solid rgba(184,115,255,.35)}
+.capa img{width:100%;height:100%;object-fit:contain;display:block}
+.capa .nome{position:absolute;left:0;right:0;bottom:0;padding:16px 8px 7px;font-size:12px;font-weight:700;line-height:1.25;background:linear-gradient(transparent,rgba(10,2,24,.94))}
+.estado{text-align:center;color:#dbcafe;padding:34px 12px;font-size:15px;line-height:1.5}
+.mais{width:100%;padding:15px;margin-top:12px;border-radius:16px;border:1px solid rgba(184,115,255,.5);background:rgba(78,21,133,.55);color:#fff;font-size:15px;font-weight:700}
+.guiaCanal{background:rgba(78,21,133,.45);border:1px solid rgba(184,115,255,.3);border-radius:16px;padding:12px 14px;margin-bottom:10px}
+.guiaCanal .topo{display:flex;align-items:center;gap:8px}
+.guiaCanal .nomeCanal{flex:1;display:flex;align-items:center;gap:10px;background:none;border:none;color:#fff;font-size:16px;font-weight:700;text-align:left;padding:0;min-width:0}
+.guiaCanal .nomeCanal img{width:40px;height:40px;object-fit:contain;border-radius:9px;background:rgba(0,0,0,.25)}
+.guiaCanal .estrela{width:48px;height:44px;font-size:23px}
+.prog{margin-top:8px;border-radius:12px;background:rgba(10,2,24,.45);color:#dbcafe;padding:9px 12px;font-size:13px;line-height:1.4}
+.prog b{color:#fff}.prog.agoraP{background:#7a33d9;color:#fff}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;background:rgba(23,8,46,.97);border-top:1px solid rgba(184,115,255,.4);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;border:none;color:#c9a8f5;font-size:12px;font-weight:700;padding:10px 0 12px}
+nav button .ic{display:block;font-size:20px;line-height:1.2}
+nav button.on{color:#fff}nav button.on .ic{color:#b873ff}
+.pad{display:grid;grid-template-columns:repeat(3,84px);gap:10px;justify-content:center;margin:18px 0}
+.pad button{height:72px;border-radius:20px;border:1px solid rgba(184,115,255,.45);background:rgba(78,21,133,.55);color:#fff;font-size:24px;font-weight:700}
+.pad button.ok{background:#7a33d9;font-size:17px}
+.fileira{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:12px 0}
+.fileira button{padding:14px 20px;border-radius:16px;border:1px solid rgba(184,115,255,.45);background:rgba(78,21,133,.55);color:#fff;font-size:16px;font-weight:700}
+.fileira button.grande{padding:18px 34px;font-size:20px;background:#7a33d9}
+.barra{background:rgba(78,21,133,.5);border:1px solid rgba(184,115,255,.4);border-radius:20px;padding:16px 18px 12px;margin:6px 0 14px}
+.barra .tempos{display:flex;justify-content:space-between;font-size:14px;color:#dbcafe;margin-bottom:8px}
+.barra input[type=range]{width:100%;height:40px;accent-color:#b873ff}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:104px;z-index:30;background:#7a33d9;color:#fff;padding:12px 20px;border-radius:999px;font-weight:700;font-size:15px;opacity:0;pointer-events:none;transition:opacity .25s;max-width:92vw;text-align:center}
+#parear{position:fixed;inset:0;z-index:20;background:linear-gradient(180deg,#17082e,#471a85);display:none;align-items:center;justify-content:center;padding:24px}
+#parear .caixa{background:rgba(78,21,133,.6);border:1px solid rgba(184,115,255,.5);border-radius:24px;padding:28px 24px;max-width:380px;width:100%;text-align:center}
+#parear input{width:100%;text-align:center;font-size:30px;letter-spacing:6px;padding:14px;border-radius:16px;border:1px solid rgba(184,115,255,.6);background:rgba(10,2,24,.5);color:#fff;outline:none;margin:16px 0}
+#parear button{width:100%;padding:16px;border:none;border-radius:16px;background:#7a33d9;color:#fff;font-size:17px;font-weight:800}
+#parear p{color:#dbcafe;line-height:1.5}
+#busca-geral{position:fixed;inset:0;z-index:15;background:linear-gradient(180deg,rgba(23,8,46,.98),rgba(71,26,133,.98));display:none;overflow-y:auto;padding:calc(env(safe-area-inset-top) + 16px) 14px 110px}
+#busca-geral.aberta{display:block}
+#busca-geral .caixa{max-width:760px;margin:0 auto}
+.busca{width:100%;padding:13px 16px;border-radius:16px;border:1px solid rgba(184,115,255,.5);background:rgba(78,21,133,.55);color:#fff;font-size:16px;outline:none}
+.grupo h3{margin:18px 0 10px;color:#dbcafe}
+.voltar{background:none;border:none;color:#b873ff;font-size:16px;font-weight:700;padding:4px 0 12px}
+button:active{transform:scale(.97)}
+</style>
+</head>
+<body>
+<header>
+<div class="logo"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="#fff"/></svg></div>
+<div class="titulo"><h1>MY TV <span>Remote</span></h1><div id="agora">Conectando na Samsung…</div></div>
+<button class="lupaBtn" aria-label="Buscar qualquer coisa" onclick="abrirBusca()"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><line x1="15.5" y1="15.5" x2="21" y2="21"/></svg></button>
+</header>
+
+<div id="parear"><div class="caixa">
+<div class="logo" style="width:76px;height:76px;border-radius:19px;margin:0 auto 12px"><svg width="38" height="38" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="#fff"/></svg></div>
+<h2>MY TV Samsung antiga</h2>
+<p>Digite o código que aparece embaixo na tela da TV, em “Controle no celular”.</p>
+<input id="codigo" inputmode="numeric" autocomplete="off" placeholder="00000-00000" maxlength="11">
+<button onclick="parear()">Conectar</button>
+<p id="parear-erro" style="color:#ffb3c2"></p>
+</div></div>
+
+<section id="busca-geral"><div class="caixa">
+<button class="voltar" onclick="fecharBusca()">‹ Voltar</button>
+<input class="busca" id="termo-geral" placeholder="Buscar qualquer coisa" oninput="buscarGeral()">
+<div id="resultados-geral"><div class="estado">Canais, filmes e séries juntos.</div></div>
+</div></section>
+
+<main>
+<section class="pagina ativa" id="pag-canais"></section>
+<section class="pagina" id="pag-filmes"></section>
+<section class="pagina" id="pag-series"></section>
+<section class="pagina" id="pag-guia"></section>
+<section class="pagina" id="pag-controle">
+<div class="barra"><div class="tempos"><span id="t-atual">--:--</span><span id="t-total">--:--</span></div>
+<input type="range" id="seek" min="0" max="1000" value="0" disabled>
+<div style="text-align:center;color:#c9a8f5;font-size:13px">Arraste para avançar ou voltar no filme/episódio</div></div>
+<div class="fileira"><button class="grande" onclick="tecla('pausa')">Pausar / Continuar</button></div>
+<div class="fileira"><button onclick="tecla('-30')">−30s</button><button onclick="tecla('+30')">+30s</button>
+<button onclick="tecla('canal-')">Canal −</button><button onclick="tecla('canal+')">Canal +</button></div>
+<div class="pad">
+<span></span><button onclick="tecla('cima')">▲</button><span></span>
+<button onclick="tecla('esquerda')">◀</button><button class="ok" onclick="tecla('ok')">OK</button><button onclick="tecla('direita')">▶</button>
+<span></span><button onclick="tecla('baixo')">▼</button><span></span>
+</div>
+<div class="fileira"><button onclick="tecla('voltar')">Voltar</button>
+<button onclick="tecla('vol-')">Volume −</button><button onclick="tecla('vol+')">Volume +</button></div>
+<div class="fileira"><button onclick="trocarTv()">Trocar de TV / código</button></div>
+</section>
+</main>
+
+<nav>
+<button class="on" data-pag="canais" onclick="abrirPag('canais')"><span class="ic">▦</span>Canais</button>
+<button data-pag="filmes" onclick="abrirPag('filmes')"><span class="ic">▤</span>Filmes</button>
+<button data-pag="series" onclick="abrirPag('series')"><span class="ic">▥</span>Séries</button>
+<button data-pag="guia" onclick="abrirPag('guia')"><span class="ic">☰</span>Guia</button>
+<button data-pag="controle" onclick="abrirPag('controle')"><span class="ic">✥</span>Controle</button>
+</nav>
+<div id="toast"></div>
+
+<script>
+"use strict";
+/* Controle com capas da Samsung antiga. Login/senha ficam so na TV:
+   aqui vai so o codigo de pareamento e comandos com tipo/ID. */
+var params = new URLSearchParams(location.search);
+var PONTE = params.get("ponte") || "https://minerandus-ec464-default-rtdb.firebaseio.com/mytvSamsung";
+var codigoUrl = (params.get("c") || params.get("codigo") || "").replace(/\D/g, "");
+var codigo = (codigoUrl.length === 10 ? codigoUrl : (localStorage.getItem("mytv_samsung_codigo") || "")).replace(/\D/g, "");
+if (codigo.length === 10) { try { localStorage.setItem("mytv_samsung_codigo", codigo); } catch (e) {} }
+var estado = null, pagina = "canais";
+var secoes = {
+  canais: { cats: null, cat: "__todos", itens: [], total: 0, carregou: false },
+  filmes: { cats: null, cat: "__todos", itens: [], total: 0, carregou: false },
+  series: { cats: null, cat: "__todos", itens: [], total: 0, carregou: false, serie: null }
+};
+var guia = { itens: [], total: 0, carregou: false };
+function $(id){return document.getElementById(id)}
+function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
+function toast(t){var e=$("toast");e.textContent=t;e.style.opacity=1;clearTimeout(e._t);e._t=setTimeout(function(){e.style.opacity=0},2600)}
+
+function ponte(metodo, caminho, dados){
+  return fetch(PONTE + "/" + codigo + caminho + ".json", {
+    method: metodo, headers: {"Content-Type":"application/json"},
+    body: dados ? JSON.stringify(dados) : undefined
+  }).then(function(r){
+    if (r.status === 401 || r.status === 403) throw new Error("ponte-fechada");
+    if (!r.ok) throw new Error("ponte-" + r.status);
+    return r.json().catch(function(){return null});
+  });
+}
+function esperar(fn, limiteMs, msgErro){
+  var fim = Date.now() + limiteMs;
+  return new Promise(function(resolve, reject){
+    (function tenta(){
+      fn().then(function(v){
+        if (v) return resolve(v);
+        if (Date.now() > fim) return reject(new Error(msgErro));
+        setTimeout(tenta, 600);
+      }).catch(function(e){
+        if (e.message === "ponte-fechada") return reject(e);
+        if (Date.now() > fim) return reject(new Error(msgErro));
+        setTimeout(tenta, 600);
+      });
+    })();
+  });
+}
+function comando(cmd, esperaAck){
+  cmd.seq = Date.now() * 1000 + Math.floor(Math.random()*1000);
+  return ponte("PUT", "/comando", cmd).then(function(){
+    if (!esperaAck) return null;
+    return esperar(function(){
+      return ponte("GET", "/ack").then(function(a){ return a && a.seq === cmd.seq ? a : null; });
+    }, 20000, "A TV não respondeu. Confira se a MY TV está aberta nela.");
+  });
+}
+function pedir(pedido){
+  pedido.id = "p" + Date.now() + Math.floor(Math.random()*100000);
+  var cmd = {acao:"catalogo", pedido:pedido};
+  cmd.seq = Date.now() * 1000 + Math.floor(Math.random()*1000);
+  return ponte("PUT", "/comando", cmd).then(function(){
+    return esperar(function(){
+      return ponte("GET", "/resposta").then(function(r){
+        return r && r.pedidoId === pedido.id ? r : null;
+      });
+    }, 60000, "A TV não respondeu. Confira se a MY TV está aberta nela.");
+  }).then(function(r){
+    if (r.erro) throw new Error(r.erro);
+    return r;
+  });
+}
+function erroTexto(e){
+  if (e.message === "ponte-fechada")
+    return "A ponte do controle ainda não foi liberada. A TV funciona sozinha; falta autorizar a liberação.";
+  return e.message;
+}
+
+function parear(){
+  var c = $("codigo").value.replace(/\D/g, "");
+  if (c.length !== 10){ $("parear-erro").textContent = "O código tem 10 números, como aparece na TV."; return; }
+  codigo = c;
+  ponte("GET", "/estado").then(function(e){
+    localStorage.setItem("mytv_samsung_codigo", codigo);
+    $("parear").style.display = "none";
+    aplicarEstado(e); iniciar();
+  }).catch(function(e){
+    $("parear-erro").textContent = erroTexto(e);
+  });
+}
+function trocarTv(){
+  localStorage.removeItem("mytv_samsung_codigo"); codigo = "";
+  $("parear").style.display = "flex";
+}
+function aplicarEstado(e){
+  estado = e;
+  var agora = $("agora");
+  if (!e || !e.online){ agora.textContent = "TV não encontrada — abra a MY TV nela"; return; }
+  var velho = Date.now() - (e.ts || 0) > 20000;
+  agora.textContent = e.tocando
+    ? (velho ? "Último: " : "Tocando: ") + (e.tocando.num ? e.tocando.num + " · " : "") + e.tocando.nome
+    : "Conectado na Samsung";
+  var dur = e.duracaoMs || 0, pos = e.posicaoMs || 0;
+  $("seek").disabled = !(dur > 0);
+  if (dur > 0) $("seek").value = Math.round(pos / dur * 1000);
+  $("t-atual").textContent = fmtTempo(pos); $("t-total").textContent = fmtTempo(dur);
+}
+function fmtTempo(ms){
+  if (!ms) return "--:--";
+  var s = Math.floor(ms/1000), h = Math.floor(s/3600), m = Math.floor(s%3600/60), ss = s%60;
+  return (h ? h + ":" + String(m).padStart(2,"0") : m) + ":" + String(ss).padStart(2,"0");
+}
+function iniciar(){
+  ponte("GET","/estado").then(aplicarEstado).catch(function(){});
+  setInterval(function(){ if (codigo) ponte("GET","/estado").then(aplicarEstado).catch(function(){}); }, 4000);
+  carregarSecao("canais");
+}
+function abrirPag(p){
+  pagina = p;
+  document.querySelectorAll(".pagina").forEach(function(e){e.classList.toggle("ativa", e.id === "pag-"+p)});
+  document.querySelectorAll("nav button").forEach(function(e){e.classList.toggle("on", e.dataset.pag === p)});
+  if (secoes[p] && !secoes[p].carregou) carregarSecao(p);
+  if (p === "guia" && !guia.carregou) carregarGuia(0);
+  window.scrollTo(0,0);
+}
+
+function carregarSecao(area){
+  var s = secoes[area], el = $("pag-"+area);
+  el.innerHTML = '<div class="estado">Carregando da TV…</div>';
+  pedir({modo:"categorias", area:area}).then(function(r){
+    s.cats = r.categorias || [];
+    return pedir({modo:"itens", area:area, cat:s.cat, offset:0, limite:60});
+  }).then(function(r){
+    s.itens = r.itens || []; s.total = r.total || s.itens.length; s.carregou = true;
+    desenharSecao(area);
+  }).catch(function(e){
+    el.innerHTML = '<div class="estado">' + esc(erroTexto(e)) +
+      '<br><br><button class="mais" onclick="carregarSecao(\''+area+'\')">Tentar de novo</button></div>';
+  });
+}
+function escolherCat(area, cat){
+  var s = secoes[area]; s.cat = cat; s.serie = null;
+  $("pag-"+area).innerHTML = '<div class="estado">Carregando da TV…</div>';
+  pedir({modo:"itens", area:area, cat:cat, offset:0, limite:60}).then(function(r){
+    s.itens = r.itens || []; s.total = r.total || s.itens.length;
+    desenharSecao(area);
+  }).catch(function(e){ toast(erroTexto(e)); desenharSecao(area); });
+}
+function maisItens(area){
+  var s = secoes[area];
+  pedir({modo:"itens", area:area, cat:s.cat, offset:s.itens.length, limite:60}).then(function(r){
+    s.itens = s.itens.concat(r.itens || []); s.total = r.total || s.total;
+    desenharSecao(area);
+  }).catch(function(e){ toast(erroTexto(e)); });
+}
+function chips(area){
+  var s = secoes[area];
+  return '<div class="cats">' + (s.cats||[]).map(function(c){
+    return '<button class="chip' + (c.id===s.cat?" on":"") + '" onclick="escolherCat(\''+area+'\',\''+esc(c.id)+'\')">' +
+      esc(c.nome) + (c.adulto ? " · PIN" : "") + '</button>';
+  }).join("") + '</div>';
+}
+function linhaCanal(it){
+  return '<div class="linha"><button class="canal" onclick=\'tocarItem(' + JSON.stringify(it).replace(/'/g,"&#39;") + ')\'>' +
+    (it.icone ? '<img src="'+esc(it.icone)+'" alt="" loading="lazy" onerror="this.remove()">' : "") +
+    '<span class="nome">' + esc(it.num ? it.num + " · " : "") + esc(it.nome) + '</span></button>' +
+    '<button class="estrela' + (it.favorito?" on":"") + '" aria-label="Favorito" onclick=\'favorito(' +
+    JSON.stringify(it).replace(/'/g,"&#39;") + ',this)\'>★</button></div>';
+}
+function cartaoCapa(it, area){
+  var acao = it.tipo === "serie"
+    ? 'abrirSerie(' + JSON.stringify(it).replace(/'/g,"&#39;") + ')'
+    : 'tocarItem(' + JSON.stringify(it).replace(/'/g,"&#39;") + ')';
+  return '<button class="capa" onclick=\'' + acao + '\'><span class="img">' +
+    (it.icone ? '<img src="'+esc(it.icone)+'" alt="" loading="lazy" onerror="this.remove()">' : "") +
+    '<span class="nome">' + esc(it.nome) + '</span></span></button>';
+}
+function desenharSecao(area){
+  var s = secoes[area], el = $("pag-"+area);
+  if (area === "series" && s.serie){ desenharEpisodios(); return; }
+  var corpo = "";
+  if (!s.itens.length) corpo = '<div class="estado">Nada aqui.</div>';
+  else if (area === "canais") corpo = '<div class="lista">' + s.itens.map(linhaCanal).join("") + '</div>';
+  else corpo = '<div class="grade">' + s.itens.map(function(it){return cartaoCapa(it,area)}).join("") + '</div>';
+  if (s.itens.length < s.total)
+    corpo += '<button class="mais" onclick="maisItens(\''+area+'\')">Mostrar mais (' + s.itens.length + ' de ' + s.total + ')</button>';
+  el.innerHTML = chips(area) + corpo;
+}
+function abrirSerie(serie){
+  var s = secoes.series; s.serie = serie;
+  $("pag-series").innerHTML = '<div class="estado">Carregando episódios da TV…</div>';
+  pedir({modo:"episodios", serieId:serie.id, nome:serie.nome, icone:serie.icone, adulto:!!serie.adulto, offset:0, limite:60})
+  .then(function(r){ s.episodios = r.itens || []; s.epTotal = r.total || s.episodios.length; desenharEpisodios(); })
+  .catch(function(e){ toast(erroTexto(e)); s.serie = null; desenharSecao("series"); });
+}
+function desenharEpisodios(){
+  var s = secoes.series;
+  $("pag-series").innerHTML =
+    '<button class="voltar" onclick="secoes.series.serie=null;desenharSecao(\'series\')">‹ Séries</button>' +
+    '<h2 style="margin:4px 0 14px">' + esc(s.serie.nome) + '</h2>' +
+    ((s.episodios||[]).length
+      ? '<div class="lista">' + s.episodios.map(function(it){
+          return '<div class="linha"><button class="canal" onclick=\'tocarItem(' +
+            JSON.stringify(it).replace(/'/g,"&#39;") + ')\'><span class="nome">' + esc(it.nome) + '</span></button></div>';
+        }).join("") + '</div>'
+      : '<div class="estado">Nenhum episódio aqui.</div>');
+}
+function tocarItem(it){
+  toast("Enviando para a TV…");
+  comando({acao:"tocar", item:it}, true).then(function(a){
+    toast(a.ok ? (a.msg || "Tocando na TV") : (a.msg || "A TV não conseguiu tocar."));
+    fecharBusca();
+  }).catch(function(e){ toast(erroTexto(e)); });
+}
+function favorito(it, btn){
+  comando({acao:"favorito", item:it}, true).then(function(a){
+    if (a.ok){ btn.classList.toggle("on"); toast(a.msg); }
+    else toast(a.msg || "Não deu.");
+  }).catch(function(e){ toast(erroTexto(e)); });
+}
+function tecla(t){
+  comando({acao:"tecla", tecla:t}, true).then(function(a){
+    if (!a.ok) toast(a.msg || "A TV não respondeu.");
+  }).catch(function(e){ toast(erroTexto(e)); });
+}
+$("seek").addEventListener("change", function(){
+  /* posicao absoluta depende do player da TV; -30/+30 sao o caminho seguro */
+  toast("Use −30s / +30s nesta TV.");
+});
+
+function carregarGuia(offset){
+  var el = $("pag-guia");
+  if (!offset) el.innerHTML = '<div class="estado">Carregando o guia da TV…</div>';
+  pedir({modo:"guia", cat:"__todos", offset:offset, limite:30}).then(function(r){
+    guia.itens = offset ? guia.itens.concat(r.itens||[]) : (r.itens||[]);
+    guia.total = r.total || guia.itens.length; guia.carregou = true;
+    desenharGuia();
+  }).catch(function(e){
+    el.innerHTML = '<div class="estado">' + esc(erroTexto(e)) +
+      '<br><br><button class="mais" onclick="carregarGuia(0)">Tentar de novo</button></div>';
+  });
+}
+function horaGuia(v){
+  if (!v) return "";
+  var m = String(v).match(/(\d{2}):(\d{2})/);
+  return m ? m[1] + ":" + m[2] : "";
+}
+function desenharGuia(){
+  var el = $("pag-guia");
+  if (!guia.itens.length){ el.innerHTML = '<div class="estado">Sem guia agora.</div>'; return; }
+  el.innerHTML = guia.itens.map(function(it){
+    function prog(p, cls){
+      if (!p) return "";
+      return '<div class="prog '+cls+'"><b>' + esc(p.titulo || "Sem título") + '</b> ' +
+        esc(horaGuia(p.inicio)) + (p.fim ? " – " + esc(horaGuia(p.fim)) : "") + '</div>';
+    }
+    return '<div class="guiaCanal"><div class="topo">' +
+      '<button class="nomeCanal" onclick=\'tocarItem(' + JSON.stringify(it).replace(/'/g,"&#39;") + ')\'>' +
+      (it.icone ? '<img src="'+esc(it.icone)+'" alt="" loading="lazy" onerror="this.remove()">' : "") +
+      '<span>' + esc(it.num ? it.num + " · " : "") + esc(it.nome) + '</span></button>' +
+      '<button class="estrela' + (it.favorito?" on":"") + '" onclick=\'favorito(' +
+      JSON.stringify(it).replace(/'/g,"&#39;") + ',this)\'>★</button></div>' +
+      (prog(it.agora,"agoraP") || '<div class="prog">Sem guia neste canal</div>') + prog(it.depois,"") +
+      '</div>';
+  }).join("") + (guia.itens.length < guia.total
+    ? '<button class="mais" onclick="carregarGuia('+guia.itens.length+')">Mostrar mais canais</button>' : "");
+}
+
+var timerBusca = null;
+function abrirBusca(){ $("busca-geral").classList.add("aberta"); setTimeout(function(){$("termo-geral").focus()},50); }
+function fecharBusca(){ $("busca-geral").classList.remove("aberta"); }
+function buscarGeral(){
+  clearTimeout(timerBusca);
+  var termo = $("termo-geral").value.trim();
+  if (termo.length < 2){ $("resultados-geral").innerHTML = '<div class="estado">Canais, filmes e séries juntos.</div>'; return; }
+  timerBusca = setTimeout(function(){
+    $("resultados-geral").innerHTML = '<div class="estado">Buscando na TV…</div>';
+    pedir({modo:"busca", termo:termo}).then(function(r){
+      var g = r.grupos || {}, html = "", rotulos = {canais:"Canais", filmes:"Filmes", series:"Séries"};
+      ["canais","filmes","series"].forEach(function(area){
+        var itens = g[area] || [];
+        if (!itens.length) return;
+        html += '<div class="grupo"><h3>' + rotulos[area] + '</h3>';
+        if (area === "canais") html += '<div class="lista">' + itens.map(linhaCanal).join("") + '</div>';
+        else html += '<div class="grade">' + itens.map(function(it){return cartaoCapa(it,area)}).join("") + '</div>';
+        html += '</div>';
+      });
+      $("resultados-geral").innerHTML = html || '<div class="estado">Nada encontrado.</div>';
+    }).catch(function(e){
+      $("resultados-geral").innerHTML = '<div class="estado">' + esc(erroTexto(e)) + '</div>';
+    });
+  }, 500);
+}
+
+if (codigo.length === 10){ iniciar(); }
+else { $("parear").style.display = "flex"; }
+</script>
+</body>
+</html>
