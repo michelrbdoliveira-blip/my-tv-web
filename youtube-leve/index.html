@@ -1,0 +1,34 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>YouTube Leve Controle</title>
+<style>body{margin:0;font-family:-apple-system,Arial;background:#160a2e;color:#fff}header{padding:20px}h1{margin:0;font-size:28px}.r{color:#ff3355}
+main{padding:0 16px 40px}input{width:100%;box-sizing:border-box;padding:16px;border-radius:14px;border:2px solid #7c4dff;font-size:18px;margin:8px 0}
+button{background:#7c4dff;color:#fff;border:0;border-radius:14px;padding:15px 20px;font-size:17px;font-weight:700}.vermelho{background:#ff0033}
+.card{display:flex;gap:12px;background:#24104d;border:1px solid #5e35b1;border-radius:16px;padding:12px;margin:12px 0}.card img{width:128px;height:72px;object-fit:cover;border-radius:10px}.card b{display:block;margin-bottom:6px}.card span{color:#d9c8ff;font-size:14px}
+#estado{background:#24104d;border-radius:16px;padding:16px;margin:14px 0;color:#e6dbff}.linha{display:flex;gap:10px}.linha button{flex:1}</style></head><body>
+<header><h1><span class="r">&#9654;</span> YouTube Leve</h1><div>Busque e adicione na fila da TV</div></header><main>
+<input id="codigo" inputmode="numeric" placeholder="Código de 10 números da TV">
+<input id="busca" placeholder="Buscar vídeo ou música"><button class="vermelho" id="buscar" style="width:100%">Buscar</button>
+<div id="estado">Conectando...</div><div class="linha"><button id="pausar">Pausar</button><button id="continuar">Continuar</button><button id="proximo">Próximo</button></div>
+<div id="resultados"></div></main><script>
+const $=i=>document.getElementById(i);let codigo=localStorage.getItem('ytleve_codigo')||new URLSearchParams(location.search).get('c')||'';
+$('codigo').value=codigo;let seq=Date.now();
+const ponte=()=> 'https://minerandus-ec464-default-rtdb.firebaseio.com/mytvSamsung/'+codigo;
+async function comando(c){codigo=$('codigo').value.trim();localStorage.setItem('ytleve_codigo',codigo);
+ await fetch(ponte()+'/comando.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({seq:++seq,...c})});}
+async function estado(){codigo=$('codigo').value.trim();if(!/^\d{10}$/.test(codigo)){$('estado').textContent='Digite o código que aparece na TV.';return;}
+ try{const e=await(await fetch(ponte()+'/estado.json')).json();
+ $('estado').innerHTML=e&&e.online?('Tocando: <b>'+(e.atual?e.atual.titulo:'—')+'</b><br>Na fila: '+((e.fila||[]).length)+((e.fila||[]).map(v=>'<br>• '+v.titulo).join(''))):'TV não encontrada. Abra o YouTube Leve nela.';
+ }catch(_){$('estado').textContent='Sem conexão com a TV.';}}
+setInterval(estado,3000);estado();
+$('pausar').onclick=()=>comando({acao:'pausar'});$('continuar').onclick=()=>comando({acao:'continuar'});$('proximo').onclick=()=>comando({acao:'proximo'});
+async function buscar(){const q=$('busca').value.trim();if(!q)return;$('resultados').innerHTML='<p>Buscando...</p>';
+ const rotas=['https://pipedapi.ducks.party/search?q='+encodeURIComponent(q)+'&filter=videos','https://api.piped.private.coffee/search?q='+encodeURIComponent(q)+'&filter=videos','https://yt.chocolatemoo53.com/api/v1/search?q='+encodeURIComponent(q)+'&type=video&region=BR'];
+ for(const url of rotas){try{const j=await(await fetch(url)).json();const arr=j.items||j;const res=[];
+  for(const it of arr){const id=it.videoId||((it.url||'').match(/v=([A-Za-z0-9_-]+)/)||[])[1];if(id&&it.title)res.push({id,titulo:it.title,canal:it.uploaderName||it.author||''});if(res.length>=15)break;}
+  if(res.length){$('resultados').innerHTML='';res.forEach(v=>{const d=document.createElement('div');d.className='card';
+   d.innerHTML='<img src="https://i.ytimg.com/vi/'+v.id+'/mqdefault.jpg"><div><b></b><span></span><br><br><button>Adicionar na fila</button></div>';
+   d.querySelector('b').textContent=v.titulo;d.querySelector('span').textContent=v.canal;
+   d.querySelector('button').onclick=async ev=>{await comando({acao:'fila',videoId:v.id,titulo:v.titulo});ev.target.textContent='Na fila ✓';estado();};
+   $('resultados').appendChild(d);});return;}}catch(_){}}
+ $('resultados').innerHTML='<p>Busca não respondeu. Tente de novo.</p>';}
+$('buscar').onclick=buscar;$('busca').onkeydown=e=>{if(e.key==='Enter')buscar();};
+</script></body></html>
