@@ -474,10 +474,24 @@ var seekArrastando = false, seekSegurarAte = 0, seekDur = 0, tocandoTipo = "";
    entre atualizacoes (anda suave e certa), pausa congela, seek/+-30
    ancora no alvo ate a TV confirmar a posicao real. */
 var barraBase = -1, barraBaseEm = 0, barraPausado = false, barraItem = "", barraMostrada = -1, barraAlvoVisto = -1;
+var barraAndando = true, barraAmostraTs = 0, relogioAmostras = [], relogioOffset = null;
+function compensarTempo(tempoMs, tempoTs, andando){
+  /* relogio da TV pode estar adiantado/atrasado: offset = menor
+     latencia vista (maior tempoTs-chegada); tempo mostrado =
+     tempo da TV + idade real da amostra, igual ao da tela */
+  var agora = Date.now();
+  if (typeof tempoTs === "number" && tempoTs > 0){
+    relogioAmostras.push(tempoTs - agora);
+    if (relogioAmostras.length > 24) relogioAmostras.shift();
+    relogioOffset = Math.max.apply(null, relogioAmostras);
+    if (andando) tempoMs += Math.max(0, agora + relogioOffset - tempoTs);
+  }
+  return tempoMs;
+}
 function barraPosAgora(){
   if (barraBase < 0) return -1;
-  if (barraPausado) return barraBase;
-  var extra = Math.min(Date.now() - barraBaseEm, Date.now() < seekSegurarAte ? 9000 : 1200); /* seek: anda do alvo sem congelar; normal: nao foge */
+  if (barraPausado || !barraAndando) return barraBase;
+  var extra = Math.min(Date.now() - barraBaseEm, Date.now() < seekSegurarAte ? 9000 : 3000); /* anda junto ate a proxima amostra da TV, sem congelar */
   var pos = barraBase + Math.max(0, extra);
   if (seekDur > 0) pos = Math.min(pos, seekDur);
   return pos;
@@ -502,9 +516,10 @@ function ancorarBarra(pos, pausado, snap){
      erro, que deixava celular atrasado da tela); interpola so ate
      a proxima leitura (~500ms) */
   barraBase = pos;
-  if (snap || pausado) barraMostrada = pos;
+  barraMostrada = pos;
   barraBaseEm = Date.now();
   barraPausado = !!pausado;
+  if (snap !== "parado") barraAndando = true;
   pintarBarra();
 }
 /* Conexao com folga: a TV publica heartbeat (hb) a cada ~3s. Uma falha
@@ -531,7 +546,7 @@ function prazoDesconexao(){
   return base;
 }
 function limparFantasma(){
-  tocandoTipo = ""; barraBase = -1; barraMostrada = -1; barraItem = ""; seekDur = 0;
+  tocandoTipo = ""; barraBase = -1; barraMostrada = -1; barraItem = ""; seekDur = 0; barraAmostraTs = 0; relogioAmostras = []; relogioOffset = null;
   $("barra-seek").style.display = "none";
   $("btn-menos30").style.display = "none"; $("btn-mais30").style.display = "none";
   $("loginTv").style.display = "none";
@@ -603,15 +618,21 @@ function aplicarEstado(e){
   else if (seekDur > 0 && !seekArrastando){
     var trocou = itemId !== barraItem;
     barraItem = itemId;
-    if (typeof e.alvoMs === "number" && e.alvoMs >= 0 && !trocou){
-      /* TV buscando: marca o alvo UMA vez e deixa andar a partir dele
-         (reancorar o mesmo alvo a cada leitura congelava a barra) */
-      seekSegurarAte = Math.max(seekSegurarAte, Date.now() + 1500);
-      if (e.alvoMs !== barraAlvoVisto){ barraAlvoVisto = e.alvoMs; ancorarBarra(e.alvoMs, !!e.pausado, true); }
-      else barraPausado = !!e.pausado;
-    } else if (Date.now() < seekSegurarAte && !trocou){
-      if (Math.abs(pos - barraPosAgora()) <= 20000){ seekSegurarAte = 0; barraAlvoVisto = -1; ancorarBarra(pos, e.pausado, true); }
-    } else { barraAlvoVisto = -1; ancorarBarra(pos, e.pausado, trocou || !!e.pausado); }
+    /* so amostra NOVA ancora: reler o mesmo estado da ponte e
+       reancorar nele congelava/atrasava a barra. tempoMs e o tempo
+       exato da tela da TV; compensarTempo tira a latencia da ponte. */
+    var tempoTs = (typeof e.tempoTs === "number" && e.tempoTs > 0) ? e.tempoTs : e.posicaoTs;
+    var amostraNova = trocou || hbNovo || (typeof tempoTs === "number" && tempoTs !== barraAmostraTs);
+    if (amostraNova){
+      if (typeof tempoTs === "number") barraAmostraTs = tempoTs;
+      var tempoTv = (typeof e.tempoMs === "number" && e.tempoMs >= 0) ? e.tempoMs : pos;
+      var andando = e.tempoAndando !== false && !e.pausado;
+      /* durante o seek a TV ja manda o alvo andando em tempoMs:
+         seguir ela sempre, sem segurar alvo velho no celular */
+      if (typeof e.alvoMs === "number" && e.alvoMs >= 0) seekSegurarAte = Math.max(seekSegurarAte, Date.now() + 1500);
+      ancorarBarra(compensarTempo(tempoTv, tempoTs, andando), e.pausado, andando ? true : "parado");
+      barraAndando = andando;
+    }
   }
   $("t-total").textContent = seekDur > 0 ? fmtTempo(seekDur) : "--:--";
   $("seek-dica").textContent = seekDur > 0
@@ -622,6 +643,16 @@ function fmtTempo(ms){
   if (ms == null || ms < 0) return "--:--";
   var s = Math.floor(ms/1000), h = Math.floor(s/3600), m = Math.floor(s%3600/60), ss = s%60;
   return (h ? h + ":" + String(m).padStart(2,"0") : m) + ":" + String(ss).padStart(2,"0");
+}
+function ancorarDoAck(a){
+  if (!a || typeof a.tempoMs !== "number" || !(a.duracaoMs > 0)) return false;
+  if (typeof a.tempoTs === "number" && barraAmostraTs && a.tempoTs < barraAmostraTs) return false; /* ack velho nao volta a barra */
+  seekDur = a.duracaoMs;
+  if (typeof a.tempoTs === "number") barraAmostraTs = a.tempoTs;
+  var andando = a.tempoAndando !== false && !a.pausado;
+  ancorarBarra(compensarTempo(a.tempoMs, a.tempoTs, andando), a.pausado, andando ? true : "parado");
+  barraAndando = andando;
+  return true;
 }
 function pollEstado(agoraMesmo){
   if (!codigo) return;
@@ -636,13 +667,13 @@ function pollEstado(agoraMesmo){
     }).then(agendarPoll, agendarPoll);
   };
   if (agoraMesmo) ler();
-  else pollTimer = setTimeout(ler, (tocandoTipo === "filme" || tocandoTipo === "episodio") ? 500 : 2500);
+  else pollTimer = setTimeout(ler, (tocandoTipo === "filme" || tocandoTipo === "episodio") ? 250 : 2500);
 }
 function agendarPoll(){
   if (!codigo) return;
   if (pollTimer) clearTimeout(pollTimer);
   var filme = tocandoTipo === "filme" || tocandoTipo === "episodio";
-  pollTimer = setTimeout(function(){ pollEstado(true); }, filme ? 500 : 2500);
+  pollTimer = setTimeout(function(){ pollEstado(true); }, filme ? 250 : 2500);
 }
 function iniciar(){
   if (iniciado){ pollEstado(true); return; }
@@ -807,11 +838,7 @@ function enviarPassos(t){
   comando({acao:"tecla", tecla:t, delta:n}, true).then(function(a){
     passosEnviando[t] = false;
     if (a && typeof a.volume === "number" && a.volume >= 0) $("vol-nivel").textContent = "Volume " + a.volume;
-    if (a && typeof a.posicaoMs === "number" && a.duracaoMs > 0){
-      seekDur = a.duracaoMs;
-      if (Math.abs(a.posicaoMs - barraPosAgora()) <= 20000){ seekSegurarAte = 0; ancorarBarra(a.posicaoMs, a.pausado, true); }
-      else seekSegurarAte = Date.now() + 4000;
-    }
+    if (ancorarDoAck(a)) seekSegurarAte = Math.min(seekSegurarAte, Date.now() + 1500);
     if (!a.ok) toast(a.msg || "A TV não respondeu.");
     else if (a.msg) toast(a.msg);
     if (passosPendentes[t]) enviarPassos(t);
@@ -833,13 +860,7 @@ function tecla(t){
   }
   if (t === "pausa" && barraBase >= 0) ancorarBarra(barraPosAgora(), !barraPausado, true);
   comando({acao:"tecla", tecla:t}, true).then(function(a){
-    if (a && typeof a.posicaoMs === "number" && a.duracaoMs > 0){
-      seekDur = a.duracaoMs;
-      /* ack com posicao velha nao puxa a barra de volta: so ancora
-         se chegou perto do alvo mostrado; senao segura o alvo */
-      if (Math.abs(a.posicaoMs - barraPosAgora()) <= 20000){ seekSegurarAte = 0; ancorarBarra(a.posicaoMs, a.pausado, true); }
-      else seekSegurarAte = Date.now() + 4000;
-    }
+    if (ancorarDoAck(a)) seekSegurarAte = Math.min(seekSegurarAte, Date.now() + 1500);
     if (a && typeof a.volume === "number" && a.volume >= 0) $("vol-nivel").textContent = "Volume " + a.volume;
     if (!a.ok) toast(a.msg || "A TV não respondeu.");
     else if (a.msg) toast(a.msg);
@@ -864,11 +885,7 @@ function enviarSeek(){
   seekSegurarAte = Date.now() + 6000;
   if (alvoMs >= 0) ancorarBarra(alvoMs, barraPausado, true);
   comando({acao:"seek", fracao:fracao, alvoMs:alvoMs}, true).then(function(a){
-    if (a && typeof a.posicaoMs === "number" && a.duracaoMs > 0){
-      seekDur = a.duracaoMs;
-      if (Math.abs(a.posicaoMs - barraPosAgora()) <= 20000){ seekSegurarAte = 0; ancorarBarra(a.posicaoMs, a.pausado, true); }
-      else seekSegurarAte = Date.now() + 4000;
-    } else seekSegurarAte = Date.now() + 2500;
+    if (ancorarDoAck(a)) seekSegurarAte = Math.min(seekSegurarAte, Date.now() + 1500); else seekSegurarAte = Date.now() + 2500;
     toast(a.ok ? (a.msg || "Pronto") : (a.msg || "A TV não deixou buscar."));
   }).catch(function(e){ seekSegurarAte = 0; toast(erroTexto(e)); });
 }
