@@ -585,12 +585,12 @@ function aplicarEstado(e){
   if (precisaLogin) catalogoPedido = false;
   if (desconectadoDeclarado && !hbNovo) return; /* estado velho nao limpa a mensagem */
   var agora = $("agora");
-  agora.textContent = e.tocando
+  agora.textContent = (e.tela === "tocando" && e.tocando)
     ? "Tocando: " + (e.tocando.num ? e.tocando.num + " · " : "") + e.tocando.nome
     : "Conectado na Samsung";
   /* Canal ao vivo NAO tem barra nem 30s (nao finge funcao): somem.
      Filme/episodio: barra arrastavel com tempo atual/total de verdade. */
-  tocandoTipo = (e.tocando && e.tocando.tipo) || "";
+  tocandoTipo = (e.tela === "tocando" && e.tocando && e.tocando.tipo) || "";
   var ehFilme = tocandoTipo === "filme" || tocandoTipo === "episodio";
   $("barra-seek").style.display = ehFilme ? "block" : "none";
   $("btn-menos30").style.display = ehFilme ? "" : "none";
