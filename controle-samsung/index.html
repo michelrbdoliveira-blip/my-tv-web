@@ -69,6 +69,8 @@ nav button.on{color:#fff}nav button.on .ic{color:#b873ff}
 #loginTv input{width:100%;font-size:19px;padding:14px;border-radius:16px;border:1px solid rgba(184,115,255,.6);background:rgba(10,2,24,.5);color:#fff;outline:none;margin:8px 0}
 #loginTv button{width:100%;padding:16px;border:none;border-radius:16px;background:#7a33d9;color:#fff;font-size:17px;font-weight:800;margin-top:10px}
 #loginTv p{color:#dbcafe;line-height:1.5}
+#loginTv .lembrar{display:flex;align-items:center;justify-content:center;gap:10px;color:#fff;font-weight:700;margin:10px 0 2px;cursor:pointer}
+#loginTv .lembrar input{width:24px;height:24px;margin:0;accent-color:#b873ff;flex:0 0 auto}
 #parear{position:fixed;inset:0;z-index:20;background:linear-gradient(180deg,#17082e,#471a85);display:none;align-items:center;justify-content:center;padding:24px}
 #parear .caixa{background:rgba(78,21,133,.6);border:1px solid rgba(184,115,255,.5);border-radius:24px;padding:28px 24px;max-width:380px;width:100%;text-align:center}
 #parear input{width:100%;text-align:center;font-size:30px;letter-spacing:6px;padding:14px;border-radius:16px;border:1px solid rgba(184,115,255,.6);background:rgba(10,2,24,.5);color:#fff;outline:none;margin:16px 0}
@@ -112,10 +114,13 @@ button:active{transform:scale(.97)}
 <div id="loginTv"><div class="caixa">
 <div class="logo" style="width:76px;height:76px;border-radius:19px;margin:0 auto 12px"><svg width="38" height="38" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="#fff"/></svg></div>
 <h2>Entrar na MY TV</h2>
-<p>Usuário e senha da sua lista. Ficam salvos só na TV — aqui no celular a senha não fica guardada.</p>
-<input id="login-usuario" autocomplete="off" autocapitalize="none" placeholder="Usuário">
-<input id="login-senha" type="password" autocomplete="off" placeholder="Senha">
-<button id="login-btn" onclick="enviarLogin()">Entrar</button>
+<p>Usuário e senha da sua lista. Ficam salvos na TV. No celular, só se marcar Lembrar senha.</p>
+<form id="login-form" autocomplete="on" onsubmit="enviarLogin();return false">
+<input id="login-usuario" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Usuário">
+<input id="login-senha" name="password" type="password" autocomplete="current-password" placeholder="Senha">
+<label class="lembrar" for="login-lembrar"><input id="login-lembrar" type="checkbox" onchange="mudouLembrarSenha()">Lembrar senha neste celular</label>
+<button id="login-btn" type="submit">Entrar</button>
+</form>
 <p id="login-erro" style="color:#ffb3c2"></p>
 </div></div>
 
@@ -170,8 +175,9 @@ button:active{transform:scale(.97)}
 <script>
 "use strict";
 /* Controle com capas da Samsung antiga. Login pelo celular: usuario/senha
-   vao uma vez pela ponte, a TV apaga o comando ao ler e salva so nela;
-   a senha nunca fica salva neste aparelho. Catalogo: so tipo/ID. */
+   vao uma vez pela ponte, a TV apaga o comando ao ler e salva nela.
+   No celular, so ficam se Michel marcar Lembrar senha (localStorage
+   deste aparelho; desmarcar apaga). Catalogo: so tipo/ID. */
 var params = new URLSearchParams(location.search);
 var PONTE = params.get("ponte") || "https://minerandus-ec464-default-rtdb.firebaseio.com/mytvSamsung";
 var codigoUrl = (params.get("c") || params.get("codigo") || "").replace(/\D/g, "");
@@ -385,17 +391,57 @@ function abrirLeitorQr(){
 document.addEventListener("visibilitychange", function(){
   if (document.hidden && scanStream) fecharLeitorQr();
 });
+var LOGIN_LEMBRAR = "mytv_samsung_lembrar_senha";
+var LOGIN_USUARIO = "mytv_samsung_login_usuario";
+var LOGIN_SENHA = "mytv_samsung_login_senha";
+function apagarLoginLembrado(){
+  try {
+    localStorage.removeItem(LOGIN_LEMBRAR);
+    localStorage.removeItem(LOGIN_USUARIO);
+    localStorage.removeItem(LOGIN_SENHA);
+  } catch (e) {}
+}
+function preencherLoginLembrado(){
+  var lembrar = false, usuario = "", senha = "";
+  try {
+    lembrar = localStorage.getItem(LOGIN_LEMBRAR) === "1";
+    if (lembrar){
+      usuario = localStorage.getItem(LOGIN_USUARIO) || "";
+      senha = localStorage.getItem(LOGIN_SENHA) || "";
+    }
+  } catch (e) {}
+  $("login-lembrar").checked = lembrar && !!(usuario && senha);
+  if (lembrar && usuario && senha){
+    $("login-usuario").value = usuario;
+    $("login-senha").value = senha;
+  }
+}
+function mudouLembrarSenha(){
+  if (!$("login-lembrar").checked){
+    apagarLoginLembrado();
+    $("login-senha").value = "";
+  }
+}
 function enviarLogin(){
   var usuario = $("login-usuario").value.trim();
   var senha = $("login-senha").value;
-  $("login-senha").value = ""; /* limpa ja: senha nao fica no celular */
+  var lembrar = $("login-lembrar").checked;
+  if (!lembrar) apagarLoginLembrado();
   if (!usuario || !senha){ $("login-erro").textContent = "Preencha usuário e senha."; return; }
   $("login-erro").textContent = "";
   $("login-btn").disabled = true; $("login-btn").textContent = "Entrando na TV…";
   comando({acao:"login", usuario:usuario, senha:senha}, true).then(function(a){
     $("login-btn").disabled = false; $("login-btn").textContent = "Entrar";
     if (a.ok){
+      if (lembrar){
+        try {
+          localStorage.setItem(LOGIN_LEMBRAR, "1");
+          localStorage.setItem(LOGIN_USUARIO, usuario);
+          localStorage.setItem(LOGIN_SENHA, senha);
+        } catch (e) {}
+      } else apagarLoginLembrado();
       $("login-usuario").value = "";
+      $("login-senha").value = "";
       $("loginTv").style.display = "none";
       toast(a.msg || "Entrou!");
       secoes.canais.carregou = secoes.filmes.carregou = secoes.series.carregou = false;
@@ -465,6 +511,7 @@ function aplicarEstado(e){
   estado = e;
   var fresco = Date.now() - vivoEm <= 45000 && jaConectou;
   var precisaLogin = fresco && (e.logado === false || e.tela === "login");
+  if (precisaLogin && $("loginTv").style.display !== "flex") preencherLoginLembrado();
   $("loginTv").style.display = precisaLogin ? "flex" : "none";
   if (fresco && !precisaLogin && !catalogoPedido){ catalogoPedido = true; carregarSecao(pagina === "guia" ? "canais" : pagina); }
   if (precisaLogin) catalogoPedido = false;
