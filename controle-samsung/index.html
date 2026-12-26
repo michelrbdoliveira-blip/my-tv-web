@@ -463,9 +463,45 @@ function trocarTv(){
 }
 var catalogoPedido = false;
 var seekArrastando = false, seekSegurarAte = 0, seekDur = 0, tocandoTipo = "";
+/* Barra sincronizada: TV manda posicao real ~1s; celular interpola
+   entre atualizacoes (anda suave e certa), pausa congela, seek/+-30
+   ancora no alvo ate a TV confirmar a posicao real. */
+var barraBase = -1, barraBaseEm = 0, barraPausado = false, barraItem = "", barraMostrada = -1;
+function barraPosAgora(){
+  if (barraBase < 0) return -1;
+  if (barraPausado) return barraBase;
+  var extra = Math.min(Date.now() - barraBaseEm, 4000); /* nao foge se estado atrasar */
+  var pos = barraBase + Math.max(0, extra);
+  if (seekDur > 0) pos = Math.min(pos, seekDur);
+  return pos;
+}
+function pintarBarra(){
+  if (tocandoTipo !== "filme" && tocandoTipo !== "episodio") return;
+  if (seekArrastando) return;
+  var pos = barraPosAgora();
+  if (pos < 0 || seekDur <= 0) return;
+  /* nunca volta sozinha: so seek/pausa/troca de titulo reposicionam */
+  if (barraMostrada >= 0 && pos < barraMostrada && Date.now() >= seekSegurarAte) pos = barraMostrada;
+  barraMostrada = pos;
+  $("seek").value = Math.round(Math.min(pos, seekDur) / seekDur * 1000);
+  $("t-atual").textContent = fmtTempo(pos);
+}
+function ancorarBarra(pos, pausado, snap){
+  if (pos == null || pos < 0) return;
+  var previsto = barraPosAgora();
+  if (!snap && !pausado && previsto >= 0 && Math.abs(pos - previsto) <= 4000){
+    /* correcao suave: aproxima metade do erro, sem pulo nem voltar */
+    barraBase = previsto + (pos - previsto) / 2;
+  } else {
+    barraBase = pos;
+    if (snap || pausado) barraMostrada = pos;
+  }
+  barraBaseEm = Date.now();
+  barraPausado = !!pausado;
+  pintarBarra();
+}
 /* Conexao com folga: a TV publica heartbeat (hb) a cada ~3s. Uma falha
-   de leitura NAO declara desconectado nem reabre o login — so silencio
-   longo de verdade (45s sem hb novo). Frescor pelo hb recebido aqui no
+   de leitura NAO declara desconectado nem reabre o login — silencio de poucos segundos sem hb novo. Frescor pelo hb recebido aqui no
    celular, sem depender do relogio da TV. */
 var vivoEm = 0, ultimoHb = null, ultimoBoot = null, ultimoTsEstado = 0;
 var jaConectou = false, desconectadoDeclarado = false;
@@ -481,22 +517,46 @@ function marcarVivo(){
   }
 }
 function prazoDesconexao(){
-  var base = jaConectou ? vivoEm + 45000 : inicioBusca + 20000;
-  if (acordouEm) base = Math.max(base, acordouEm + 20000);
+  /* poucos segundos sem heartbeat ja limpa o fantasma (TV publica
+     1s no filme, 3s no resto): nada de 45s com filme velho na tela */
+  var base = jaConectou ? vivoEm + 10000 : inicioBusca + 20000;
+  if (acordouEm) base = Math.max(base, acordouEm + 12000);
   return base;
+}
+function limparFantasma(){
+  tocandoTipo = ""; barraBase = -1; barraMostrada = -1; barraItem = ""; seekDur = 0;
+  $("barra-seek").style.display = "none";
+  $("btn-menos30").style.display = "none"; $("btn-mais30").style.display = "none";
+  $("loginTv").style.display = "none";
+  catalogoPedido = false;
+  ["canais","filmes","series"].forEach(function(a){
+    secoes[a].cats = null; secoes[a].itens = []; secoes[a].total = 0; secoes[a].carregou = false;
+    if (secoes[a].serie) secoes[a].serie = null;
+    $("pag-"+a).innerHTML = '<div class="estado">TV não encontrada — abra a MY TV nela.</div>';
+  });
+  guia.carregou = false;
 }
 function verificarSilencio(){
   if (!codigo || desconectadoDeclarado) return;
   if (Date.now() > prazoDesconexao()){
     desconectadoDeclarado = true;
+    limparFantasma();
     $("agora").textContent = "TV não encontrada — abra a MY TV nela";
     $("desconectado").style.display = "block";
   }
 }
 function aplicarEstado(e){
   if (!e || !e.online){
-    /* leitura vazia/offline: nao pisca desconectado; quem declara e
-       o silencio longo em verificarSilencio() */
+    /* TV avisou que fechou (online:false novo): limpa na hora e QR */
+    if (e && e.online === false && jaConectou && typeof e.hb === "number" &&
+        (e.boot !== ultimoBoot || e.hb !== ultimoHb) && !desconectadoDeclarado){
+      ultimoBoot = e.boot; ultimoHb = e.hb;
+      desconectadoDeclarado = true;
+      limparFantasma();
+      $("agora").textContent = "TV não encontrada — abra a MY TV nela";
+      $("desconectado").style.display = "block";
+      return;
+    }
     verificarSilencio();
     return;
   }
@@ -509,7 +569,7 @@ function aplicarEstado(e){
   }
   if (hbNovo) marcarVivo();
   estado = e;
-  var fresco = Date.now() - vivoEm <= 45000 && jaConectou;
+  var fresco = Date.now() - vivoEm <= 10000 && jaConectou;
   var precisaLogin = fresco && (e.logado === false || e.tela === "login");
   if (precisaLogin && $("loginTv").style.display !== "flex") preencherLoginLembrado();
   $("loginTv").style.display = precisaLogin ? "flex" : "none";
@@ -530,18 +590,23 @@ function aplicarEstado(e){
   var dur = e.duracaoMs || 0, pos = e.posicaoMs || 0;
   seekDur = (ehFilme && dur > 0) ? dur : 0;
   $("seek").disabled = !(seekDur > 0);
-  var segurando = seekArrastando || Date.now() < seekSegurarAte;
-  if (!segurando){
-    if (seekDur > 0) $("seek").value = Math.round(Math.min(pos, seekDur) / seekDur * 1000);
-    $("t-atual").textContent = fmtTempo(pos);
+  var itemId = ehFilme && e.tocando ? String(e.tocando.tipo) + ":" + String(e.tocando.id) : "";
+  if (!ehFilme){ barraBase = -1; barraMostrada = -1; barraItem = ""; }
+  else if (seekDur > 0 && !seekArrastando){
+    var trocou = itemId !== barraItem;
+    barraItem = itemId;
+    if (Date.now() < seekSegurarAte && !trocou){
+      /* esperando confirmacao do seek: so aceita estado perto do alvo */
+      if (Math.abs(pos - barraPosAgora()) <= 20000) ancorarBarra(pos, e.pausado, false);
+    } else ancorarBarra(pos, e.pausado, trocou || !!e.pausado);
   }
-  $("t-total").textContent = fmtTempo(seekDur);
+  $("t-total").textContent = seekDur > 0 ? fmtTempo(seekDur) : "--:--";
   $("seek-dica").textContent = seekDur > 0
     ? "Arraste para avançar ou voltar"
     : "Carregando o tempo do filme…";
 }
 function fmtTempo(ms){
-  if (!ms) return "--:--";
+  if (ms == null || ms < 0) return "--:--";
   var s = Math.floor(ms/1000), h = Math.floor(s/3600), m = Math.floor(s%3600/60), ss = s%60;
   return (h ? h + ":" + String(m).padStart(2,"0") : m) + ":" + String(ss).padStart(2,"0");
 }
@@ -558,19 +623,21 @@ function pollEstado(agoraMesmo){
     }).then(agendarPoll, agendarPoll);
   };
   if (agoraMesmo) ler();
-  else pollTimer = setTimeout(ler, 2500);
+  else pollTimer = setTimeout(ler, (tocandoTipo === "filme" || tocandoTipo === "episodio") ? 1000 : 2500);
 }
 function agendarPoll(){
   if (!codigo) return;
   if (pollTimer) clearTimeout(pollTimer);
-  pollTimer = setTimeout(function(){ pollEstado(true); }, 2500);
+  var filme = tocandoTipo === "filme" || tocandoTipo === "episodio";
+  pollTimer = setTimeout(function(){ pollEstado(true); }, filme ? 1000 : 2500);
 }
 function iniciar(){
   if (iniciado){ pollEstado(true); return; }
   iniciado = true;
   inicioBusca = Date.now();
   pollEstado(true);
-  setInterval(verificarSilencio, 5000);
+  setInterval(verificarSilencio, 1000);
+  setInterval(pintarBarra, 250);
   /* celular dormiu/tela apagou: ao voltar, retoma sozinho */
   var acordar = function(){
     if (document.visibilityState && document.visibilityState !== "visible") return;
@@ -591,11 +658,20 @@ function abrirPag(p){
   window.scrollTo(0,0);
 }
 
+function garantirCats(area, cats){
+  var resto = (cats || []).filter(function(c){
+    return c.id !== "__todos" && c.id !== "__fav" && c.id !== "__recentes";
+  });
+  var fixas = [{id:"__todos", nome:"TODOS"}];
+  if (area === "canais") fixas.push({id:"__fav", nome:"★ Favoritos"});
+  else fixas.push({id:"__recentes", nome:"Continuar assistindo"});
+  return fixas.concat(resto);
+}
 function carregarSecao(area){
   var s = secoes[area], el = $("pag-"+area);
   el.innerHTML = '<div class="estado">Carregando da TV…</div>';
   pedir({modo:"categorias", area:area}).then(function(r){
-    s.cats = r.categorias || [];
+    s.cats = garantirCats(area, r.categorias || []);
     return pedir({modo:"itens", area:area, cat:s.cat, offset:0, limite:60});
   }).then(function(r){
     s.itens = r.itens || []; s.total = r.total || s.itens.length; s.carregou = true;
@@ -640,13 +716,17 @@ function cartaoCapa(it, area){
     : 'tocarItem(' + JSON.stringify(it).replace(/'/g,"&#39;") + ')';
   return '<button class="capa" onclick=\'' + acao + '\'><span class="img">' +
     (it.icone ? '<img src="'+esc(it.icone)+'" alt="" loading="lazy" onerror="this.remove()">' : "") +
-    '<span class="nome">' + esc(it.nome) + '</span></span></button>';
+    '<span class="nome">' + esc(it.nome) +
+    (it.posMs > 10000 ? '<br><small>Continuar em ' + fmtTempo(it.posMs) + '</small>' : '') +
+    '</span></span></button>';
 }
 function desenharSecao(area){
   var s = secoes[area], el = $("pag-"+area);
   if (area === "series" && s.serie){ desenharEpisodios(); return; }
   var corpo = "";
-  if (!s.itens.length) corpo = '<div class="estado">Nada aqui.</div>';
+  if (!s.itens.length) corpo = '<div class="estado">' +
+    (s.cat === "__fav" ? "Nenhum favorito ainda. Toque na estrela de um canal." :
+     s.cat === "__recentes" ? "Nada para continuar ainda." : "Nada aqui.") + '</div>';
   else if (area === "canais") corpo = '<div class="lista">' + s.itens.map(linhaCanal).join("") + '</div>';
   else corpo = '<div class="grade">' + s.itens.map(function(it){return cartaoCapa(it,area)}).join("") + '</div>';
   if (s.itens.length < s.total)
@@ -681,7 +761,13 @@ function tocarItem(it){
 }
 function favorito(it, btn){
   comando({acao:"favorito", item:it}, true).then(function(a){
-    if (a.ok){ btn.classList.toggle("on"); toast(a.msg); }
+    if (a.ok){
+      var marcado = /Favoritado/.test(a.msg || "");
+      btn.classList.toggle("on", marcado);
+      secoes.canais.itens.forEach(function(x){ if (String(x.id) === String(it.id)) x.favorito = marcado; });
+      if (secoes.canais.cat === "__fav" && secoes.canais.carregou) escolherCat("canais", "__fav");
+      toast(a.msg);
+    }
     else toast(a.msg || "Não deu.");
   }).catch(function(e){ toast(erroTexto(e)); });
 }
@@ -692,10 +778,21 @@ function tecla(t){
   /* acao aparece na hora, sem esperar a TV confirmar */
   var otimista = {"vol+":"Volume +","vol-":"Volume −","canal+":"Canal +","canal-":"Canal −","pausa":"Pausar / Continuar","-30":"Voltando 30s","+30":"Avançando 30s"};
   if (otimista[t]) toast(otimista[t]);
+  if ((t === "-30" || t === "+30") && barraBase >= 0){
+    var alvo30 = Math.max(0, barraPosAgora() + (t === "+30" ? 30000 : -30000));
+    if (seekDur > 0) alvo30 = Math.min(alvo30, seekDur);
+    seekSegurarAte = Date.now() + 6000;
+    ancorarBarra(alvo30, barraPausado, true);
+  }
+  if (t === "pausa" && barraBase >= 0) ancorarBarra(barraPosAgora(), !barraPausado, true);
   comando({acao:"tecla", tecla:t}, true).then(function(a){
+    if (a && typeof a.posicaoMs === "number" && a.duracaoMs > 0){
+      seekDur = a.duracaoMs; seekSegurarAte = 0;
+      ancorarBarra(a.posicaoMs, a.pausado, true);
+    }
     if (!a.ok) toast(a.msg || "A TV não respondeu.");
     else if (a.msg) toast(a.msg);
-  }).catch(function(e){ toast(erroTexto(e)); });
+  }).catch(function(e){ seekSegurarAte = 0; toast(erroTexto(e)); });
 }
 function seekAlvoMs(){ return Math.round(Number($("seek").value) / 1000 * seekDur); }
 $("seek").addEventListener("pointerdown", function(){ seekArrastando = true; });
@@ -714,9 +811,12 @@ function enviarSeek(){
   var alvoMs = seekDur > 0 ? seekAlvoMs() : -1;
   seekArrastando = false;
   seekSegurarAte = Date.now() + 6000;
-  if (alvoMs >= 0) $("t-atual").textContent = fmtTempo(alvoMs);
+  if (alvoMs >= 0) ancorarBarra(alvoMs, barraPausado, true);
   comando({acao:"seek", fracao:fracao, alvoMs:alvoMs}, true).then(function(a){
-    seekSegurarAte = Date.now() + 2500;
+    if (a && typeof a.posicaoMs === "number" && a.duracaoMs > 0){
+      seekDur = a.duracaoMs; seekSegurarAte = 0;
+      ancorarBarra(a.posicaoMs, a.pausado, true);
+    } else seekSegurarAte = Date.now() + 2500;
     toast(a.ok ? (a.msg || "Pronto") : (a.msg || "A TV não deixou buscar."));
   }).catch(function(e){ seekSegurarAte = 0; toast(erroTexto(e)); });
 }
