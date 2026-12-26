@@ -162,15 +162,23 @@ function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
 function toast(t){var e=$("toast");e.textContent=t;e.style.opacity=1;clearTimeout(e._t);e._t=setTimeout(function(){e.style.opacity=0},2600)}
 
-function ponte(metodo, caminho, dados){
-  return fetch(PONTE + "/" + codigo + caminho + ".json", {
+function ponte(metodo, caminho, dados, timeoutMs){
+  var opcoes = {
     method: metodo, headers: {"Content-Type":"application/json"},
     body: dados ? JSON.stringify(dados) : undefined
-  }).then(function(r){
+  };
+  var timer = null;
+  if (window.AbortController){
+    var ctl = new AbortController();
+    opcoes.signal = ctl.signal;
+    timer = setTimeout(function(){ try { ctl.abort(); } catch (e) {} }, timeoutMs || 10000);
+  }
+  return fetch(PONTE + "/" + codigo + caminho + ".json", opcoes).then(function(r){
+    if (timer) clearTimeout(timer);
     if (r.status === 401 || r.status === 403) throw new Error("ponte-fechada");
     if (!r.ok) throw new Error("ponte-" + r.status);
     return r.json().catch(function(){return null});
-  });
+  }, function(e){ if (timer) clearTimeout(timer); throw e; });
 }
 function esperar(fn, limiteMs, msgErro){
   var fim = Date.now() + limiteMs;
@@ -179,11 +187,11 @@ function esperar(fn, limiteMs, msgErro){
       fn().then(function(v){
         if (v) return resolve(v);
         if (Date.now() > fim) return reject(new Error(msgErro));
-        setTimeout(tenta, 600);
+        setTimeout(tenta, 250);
       }).catch(function(e){
         if (e.message === "ponte-fechada") return reject(e);
         if (Date.now() > fim) return reject(new Error(msgErro));
-        setTimeout(tenta, 600);
+        setTimeout(tenta, 250);
       });
     })();
   });
@@ -193,8 +201,10 @@ function comando(cmd, esperaAck){
   return ponte("PUT", "/comando", cmd).then(function(){
     if (!esperaAck) return null;
     return esperar(function(){
-      return ponte("GET", "/ack").then(function(a){ return a && a.seq === cmd.seq ? a : null; });
-    }, 20000, "A TV não respondeu. Confira se a MY TV está aberta nela.");
+      return ponte("GET", "/ack", null, 3000).then(function(a){ return a && a.seq === cmd.seq ? a : null; });
+    }, 20000, "A TV não respondeu. Confira se a MY TV está aberta nela.").then(function(a){
+      marcarVivo(); pollEstado(true); return a;
+    });
   });
 }
 function pedir(pedido){
@@ -203,11 +213,12 @@ function pedir(pedido){
   cmd.seq = Date.now() * 1000 + Math.floor(Math.random()*1000);
   return ponte("PUT", "/comando", cmd).then(function(){
     return esperar(function(){
-      return ponte("GET", "/resposta").then(function(r){
+      return ponte("GET", "/resposta", null, 3000).then(function(r){
         return r && r.pedidoId === pedido.id ? r : null;
       });
     }, 60000, "A TV não respondeu. Confira se a MY TV está aberta nela.");
   }).then(function(r){
+    marcarVivo();
     if (r.erro) throw new Error(r.erro);
     return r;
   });
@@ -256,22 +267,65 @@ function enviarLogin(){
 }
 function trocarTv(){
   localStorage.removeItem("mytv_samsung_codigo"); codigo = "";
+  jaConectou = false; vivoEm = 0; ultimoHb = null; ultimoBoot = null;
+  desconectadoDeclarado = false; inicioBusca = Date.now();
   $("parear").style.display = "flex";
 }
 var catalogoPedido = false;
 var seekArrastando = false, seekSegurarAte = 0, seekDur = 0;
+/* Conexao com folga: a TV publica heartbeat (hb) a cada ~3s. Uma falha
+   de leitura NAO declara desconectado nem reabre o login — so silencio
+   longo de verdade (45s sem hb novo). Frescor pelo hb recebido aqui no
+   celular, sem depender do relogio da TV. */
+var vivoEm = 0, ultimoHb = null, ultimoBoot = null, ultimoTsEstado = 0;
+var jaConectou = false, desconectadoDeclarado = false;
+var inicioBusca = Date.now(), acordouEm = 0;
+var pollTimer = null, pollEmVoo = false, iniciado = false;
+function marcarVivo(){
+  vivoEm = Date.now(); jaConectou = true;
+  if (desconectadoDeclarado){
+    desconectadoDeclarado = false;
+    if ($("agora").textContent.indexOf("TV não encontrada") === 0)
+      $("agora").textContent = "Conectado na Samsung";
+  }
+}
+function prazoDesconexao(){
+  var base = jaConectou ? vivoEm + 45000 : inicioBusca + 20000;
+  if (acordouEm) base = Math.max(base, acordouEm + 20000);
+  return base;
+}
+function verificarSilencio(){
+  if (!codigo || desconectadoDeclarado) return;
+  if (Date.now() > prazoDesconexao()){
+    desconectadoDeclarado = true;
+    $("agora").textContent = "TV não encontrada — abra a MY TV nela";
+  }
+}
 function aplicarEstado(e){
+  if (!e || !e.online){
+    /* leitura vazia/offline: nao pisca desconectado; quem declara e
+       o silencio longo em verificarSilencio() */
+    verificarSilencio();
+    return;
+  }
+  var hbNovo = false;
+  if (typeof e.hb === "number"){
+    hbNovo = e.boot !== ultimoBoot || e.hb !== ultimoHb;
+    ultimoBoot = e.boot; ultimoHb = e.hb;
+  } else if (e.ts && e.ts !== ultimoTsEstado){
+    hbNovo = true; ultimoTsEstado = e.ts;
+  }
+  if (hbNovo) marcarVivo();
   estado = e;
-  var fresco = e && e.online && (Date.now() - (e.ts || 0) <= 20000);
-  var precisaLogin = !fresco || e.logado === false || e.tela === "login";
+  var fresco = Date.now() - vivoEm <= 45000 && jaConectou;
+  var precisaLogin = fresco && (e.logado === false || e.tela === "login");
   $("loginTv").style.display = precisaLogin ? "flex" : "none";
-  if (!precisaLogin && !catalogoPedido){ catalogoPedido = true; carregarSecao(pagina === "guia" ? "canais" : pagina); }
+  if (fresco && !precisaLogin && !catalogoPedido){ catalogoPedido = true; carregarSecao(pagina === "guia" ? "canais" : pagina); }
   if (precisaLogin) catalogoPedido = false;
+  if (desconectadoDeclarado && !hbNovo) return; /* estado velho nao limpa a mensagem */
   var agora = $("agora");
-  if (!e || !e.online){ agora.textContent = "TV não encontrada — abra a MY TV nela"; return; }
-  var velho = Date.now() - (e.ts || 0) > 20000;
   agora.textContent = e.tocando
-    ? (velho ? "Último: " : "Tocando: ") + (e.tocando.num ? e.tocando.num + " · " : "") + e.tocando.nome
+    ? "Tocando: " + (e.tocando.num ? e.tocando.num + " · " : "") + e.tocando.nome
     : "Conectado na Samsung";
   var dur = e.duracaoMs || 0, pos = e.posicaoMs || 0;
   if (dur > 0) seekDur = dur;
@@ -293,9 +347,42 @@ function fmtTempo(ms){
   var s = Math.floor(ms/1000), h = Math.floor(s/3600), m = Math.floor(s%3600/60), ss = s%60;
   return (h ? h + ":" + String(m).padStart(2,"0") : m) + ":" + String(ss).padStart(2,"0");
 }
+function pollEstado(agoraMesmo){
+  if (!codigo) return;
+  if (pollTimer){ clearTimeout(pollTimer); pollTimer = null; }
+  var ler = function(){
+    if (!codigo || pollEmVoo){ agendarPoll(); return; }
+    pollEmVoo = true;
+    ponte("GET", "/estado", null, 6000).then(function(e){
+      pollEmVoo = false; aplicarEstado(e);
+    }).catch(function(){
+      pollEmVoo = false; verificarSilencio();
+    }).then(agendarPoll, agendarPoll);
+  };
+  if (agoraMesmo) ler();
+  else pollTimer = setTimeout(ler, 2500);
+}
+function agendarPoll(){
+  if (!codigo) return;
+  if (pollTimer) clearTimeout(pollTimer);
+  pollTimer = setTimeout(function(){ pollEstado(true); }, 2500);
+}
 function iniciar(){
-  ponte("GET","/estado").then(aplicarEstado).catch(function(){ aplicarEstado(null); });
-  setInterval(function(){ if (codigo) ponte("GET","/estado").then(aplicarEstado).catch(function(){ aplicarEstado(null); }); }, 2000);
+  if (iniciado){ pollEstado(true); return; }
+  iniciado = true;
+  inicioBusca = Date.now();
+  pollEstado(true);
+  setInterval(verificarSilencio, 5000);
+  /* celular dormiu/tela apagou: ao voltar, retoma sozinho */
+  var acordar = function(){
+    if (document.visibilityState && document.visibilityState !== "visible") return;
+    acordouEm = Date.now();
+    pollEstado(true);
+  };
+  document.addEventListener("visibilitychange", acordar);
+  window.addEventListener("focus", acordar);
+  window.addEventListener("online", acordar);
+  window.addEventListener("pageshow", acordar);
 }
 function abrirPag(p){
   pagina = p;
@@ -401,6 +488,9 @@ function favorito(it, btn){
   }).catch(function(e){ toast(erroTexto(e)); });
 }
 function tecla(t){
+  /* acao aparece na hora, sem esperar a TV confirmar */
+  var otimista = {"vol+":"Volume +","vol-":"Volume −","canal+":"Canal +","canal-":"Canal −","pausa":"Pausar / Continuar","-30":"Voltando 30s","+30":"Avançando 30s"};
+  if (otimista[t]) toast(otimista[t]);
   comando({acao:"tecla", tecla:t}, true).then(function(a){
     if (!a.ok) toast(a.msg || "A TV não respondeu.");
     else if (a.msg) toast(a.msg);
