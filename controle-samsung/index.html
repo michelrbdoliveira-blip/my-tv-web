@@ -8,6 +8,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="MY TV Controle">
 <meta name="theme-color" content="#2a0a4a">
+<meta name="mytv-build" content="30">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -68,15 +70,33 @@ nav button.on{color:#fff}nav button.on .ic{color:#b873ff}
 .barra input[type=range]::-moz-range-track{height:14px;border-radius:999px;background:#3a1a6e}
 .barra input[type=range]::-moz-range-progress{height:14px;border-radius:999px;background:#d18cff}
 .barra input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;background:#fff;border:4px solid #b873ff}
-.tocandoAgora{background:rgba(78,21,133,.5);border:1px solid rgba(184,115,255,.4);border-radius:24px;padding:18px 18px 14px;margin:6px 0 14px;text-align:center}
-.tocandoAgora .capaGrande{width:min(72vw,300px);aspect-ratio:2/3;margin:0 auto;border-radius:18px;overflow:hidden;background:rgba(20,5,40,.75);border:1px solid rgba(184,115,255,.35)}
-.tocandoAgora .capaGrande img{width:100%;height:100%;object-fit:contain;display:block}
-.tocandoAgora .nomeFilme{font-size:19px;font-weight:800;line-height:1.3;margin:14px 0 4px}
-.tocandoAgora .barra{background:none;border:none;padding:8px 2px 0;margin:0}
-.tocandoAgora .fileira{margin:8px 0 2px}
-.tocandoAgora .fileira button{flex:1;padding:16px 8px}
-.tocandoAgora .fileira button.pausaGrande{flex:1.3;background:#7a33d9;font-size:18px}
-.tocandoAgora .volNivel{align-self:center;min-width:92px;color:#dbcafe;font-weight:700}
+.tocandoAgora{padding:2px 0 8px;margin:0;text-align:center}
+.tocandoAgora .capaGrande{position:relative;width:100%;aspect-ratio:16/10;max-height:46vh;margin:0 auto;border-radius:26px;overflow:hidden;background:radial-gradient(circle at 50% 35%,#7a33d9,#2a0a4a 72%);border:1px solid rgba(219,202,254,.45);box-shadow:0 18px 42px rgba(0,0,0,.38),0 0 28px rgba(122,51,217,.35)}
+.tocandoAgora .capaFundo{position:absolute;inset:-18px;width:calc(100% + 36px);height:calc(100% + 36px);object-fit:cover;filter:blur(18px) brightness(.72);transform:scale(1.08)}
+.tocandoAgora .capaPrincipal{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;filter:drop-shadow(0 10px 22px rgba(0,0,0,.45))}
+.tocandoAgora .capaVazia{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.9)}
+.tocandoAgora .nomeFilme{font-size:clamp(25px,7vw,34px);font-weight:800;line-height:1.18;margin:22px 4px 2px;letter-spacing:-.02em}
+.tocandoAgora .tocandoSub{color:#c9a8f5;font-size:14px;margin-bottom:12px}
+.tocandoAgora .barra{background:none;border:none;padding:0 2px;margin:0}
+.tocandoAgora .barra input[type=range]{height:42px}
+.tocandoAgora .barra input[type=range]::-webkit-slider-runnable-track{height:7px}
+.tocandoAgora .barra input[type=range]::-webkit-slider-thumb{width:25px;height:25px;border-width:3px;margin-top:-9px;box-shadow:0 0 16px rgba(184,115,255,.95)}
+.tocandoAgora .barra .tempos{margin:-4px 2px 8px;font-size:15px;color:#fff}
+.tocandoAgora .tempos #t-total{color:#dbcafe}
+.tocandoAgora #seek-dica{display:none}
+.tocandoAgora .controlesFilme{display:flex;align-items:center;justify-content:center;gap:clamp(14px,5vw,34px);margin:12px 0 18px}
+.tocandoAgora .controlesFilme button,.tocandoAgora .volumeFilme button{flex:0 0 auto;border-radius:50%;border:1px solid rgba(219,202,254,.55);background:radial-gradient(circle at 35% 28%,rgba(184,115,255,.42),rgba(78,21,133,.58) 68%);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 10px 24px rgba(0,0,0,.28)}
+.tocandoAgora .controlesFilme .trinta{width:86px;height:86px;font-size:15px;font-weight:800;line-height:1}
+.tocandoAgora .controlesFilme .trinta svg{width:38px;height:38px;margin-bottom:-24px}
+.tocandoAgora .controlesFilme .trinta span{margin-top:17px}
+.tocandoAgora .controlesFilme .pausaGrande{width:118px;height:118px;background:radial-gradient(circle at 38% 30%,#c084fc,#7a33d9 68%);border-color:rgba(255,255,255,.55);box-shadow:0 0 34px rgba(154,73,255,.72),inset 0 1px 0 rgba(255,255,255,.35)}
+.tocandoAgora .volumeFilme{display:flex;align-items:center;justify-content:center;gap:clamp(22px,8vw,52px);margin:2px 0 4px}
+.tocandoAgora .volumeFilme button{width:78px;height:78px;font-size:34px;font-weight:400}
+.tocandoAgora .volumeFilme .volIcone{width:78px;height:78px}
+.tocandoAgora .volNivel{display:block;min-height:20px;color:#dbcafe;font-size:13px;font-weight:700;margin-top:6px}
+.tocandoAgora .acoesFilme{display:flex;justify-content:center;gap:10px;margin-top:14px}
+.tocandoAgora .acoesFilme button{border:1px solid rgba(184,115,255,.4);background:rgba(78,21,133,.42);color:#dbcafe;border-radius:999px;padding:9px 15px;font-size:13px;font-weight:700}
+@media(max-width:380px){.tocandoAgora .controlesFilme .trinta{width:76px;height:76px}.tocandoAgora .controlesFilme .pausaGrande{width:104px;height:104px}.tocandoAgora .volumeFilme button,.tocandoAgora .volumeFilme .volIcone{width:68px;height:68px}}
 #vol-nivel{text-align:center;color:#dbcafe;font-weight:700;min-height:22px;margin:2px 0 8px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:104px;z-index:30;background:#7a33d9;color:#fff;padding:12px 20px;border-radius:999px;font-weight:700;font-size:15px;opacity:0;pointer-events:none;transition:opacity .25s;max-width:92vw;text-align:center}
 #loginTv{position:fixed;inset:0;z-index:19;background:linear-gradient(180deg,#17082e,#471a85);display:none;align-items:center;justify-content:center;padding:24px}
@@ -152,14 +172,19 @@ button:active{transform:scale(.97)}
 <section class="pagina" id="pag-guia"></section>
 <section class="pagina" id="pag-controle">
 <div class="tocandoAgora" id="tocando-agora" style="display:none">
-<div class="capaGrande"><img id="tocando-capa" alt=""></div>
+<div class="capaGrande"><img class="capaFundo" id="tocando-capa-fundo" alt=""><img class="capaPrincipal" id="tocando-capa" alt=""><div class="capaVazia" id="tocando-capa-vazia"><svg width="74" height="74" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg></div></div>
 <div class="nomeFilme" id="tocando-nome"></div>
-<div class="barra" id="barra-seek" style="display:none"><div class="tempos"><span id="t-atual">--:--</span><span id="t-total">--:--</span></div>
+<div class="tocandoSub">Tocando na TV</div>
+<div class="barra" id="barra-seek" style="display:none">
 <input type="range" id="seek" min="0" max="1000" value="0" disabled>
+<div class="tempos"><span id="t-atual">--:--</span><span id="t-total">--:--</span></div>
 <div id="seek-dica" style="text-align:center;color:#c9a8f5;font-size:13px">Arraste para avançar ou voltar</div></div>
-<div class="fileira"><button onclick="tecla('-30')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5v6h6"/><path d="M4.5 11a8 8 0 1 1-1 5"/></svg> 30s</button><button class="pausaGrande" aria-label="Pausar ou continuar" onclick="tecla('pausa')"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg></button><button onclick="tecla('+30')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v6h-6"/><path d="M19.5 11a8 8 0 1 0 1 5"/></svg> 30s</button></div>
-<div class="fileira"><button aria-label="Diminuir volume" onclick="tecla('vol-')"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4h3l5 4V6l-5 4H4z" fill="currentColor" stroke="none"/><path d="M15 12h6"/></svg></button><span class="volNivel vol-nivel-txt"></span><button aria-label="Aumentar volume" onclick="tecla('vol+')"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4h3l5 4V6l-5 4H4z" fill="currentColor" stroke="none"/><path d="M18 9v6M15 12h6"/></svg></button></div>
+<div class="controlesFilme"><button class="trinta" aria-label="Voltar 30 segundos" onclick="tecla('-30')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 5v5h5"/><path d="M5 10a8 8 0 1 1-1.2 5"/></svg><span>30<br><small>s</small></span></button><button class="pausaGrande" aria-label="Pausar ou continuar" onclick="tecla('pausa')"><svg width="48" height="48" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4.5" height="16" rx="1"/><rect x="13.5" y="4" width="4.5" height="16" rx="1"/></svg></button><button class="trinta" aria-label="Avançar 30 segundos" onclick="tecla('+30')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 5v5h-5"/><path d="M19 10a8 8 0 1 0 1.2 5"/></svg><span>30<br><small>s</small></span></button></div>
+<div class="volumeFilme"><button aria-label="Diminuir volume" onclick="tecla('vol-')">−</button><button class="volIcone" aria-label="Volume" onclick="tecla('vol+')"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4h3l5 4V6l-5 4H4z" fill="currentColor" stroke="none"/><path d="M15.5 9.5a4 4 0 0 1 0 5M18 7a7.5 7.5 0 0 1 0 10"/></svg></button><button aria-label="Aumentar volume" onclick="tecla('vol+')">+</button></div>
+<span class="volNivel vol-nivel-txt"></span>
+<div class="acoesFilme"><button onclick="tecla('voltar')">Voltar</button><button onclick="trocarTv()">Trocar de TV</button></div>
 </div>
+<div id="controle-simples">
 <div class="fileira"><button class="grande" onclick="tecla('pausa')"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg> Pausar / Continuar</button></div>
 <div class="fileira"><button id="btn-menos30" style="display:none" onclick="tecla('-30')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5v6h6"/><path d="M4.5 11a8 8 0 1 1-1 5"/></svg> 30s</button><button id="btn-mais30" style="display:none" onclick="tecla('+30')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v6h-6"/><path d="M19.5 11a8 8 0 1 0 1 5"/></svg> 30s</button>
 <button onclick="tecla('canal-')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M9 12.5h6"/></svg> Canal</button><button onclick="tecla('canal+')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M12 9.5v6M9 12.5h6"/></svg> Canal</button></div>
@@ -172,6 +197,7 @@ button:active{transform:scale(.97)}
 <button onclick="tecla('vol-')"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4h3l5 4V6l-5 4H4z" fill="currentColor" stroke="none"/><path d="M15 10l5 4M20 10l-5 4"/></svg> Volume</button><button onclick="tecla('vol+')"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4h3l5 4V6l-5 4H4z" fill="currentColor" stroke="none"/><path d="M15.5 9.5a4 4 0 0 1 0 5M18 7a7.5 7.5 0 0 1 0 10"/></svg> Volume</button></div>
 <div id="vol-nivel"></div>
 <div class="fileira"><button onclick="trocarTv()">Trocar de TV / código</button></div>
+</div>
 </section>
 </main>
 
@@ -200,6 +226,21 @@ button:active{transform:scale(.97)}
    vao uma vez pela ponte, a TV apaga o comando ao ler e salva nela.
    No celular, so ficam se Michel marcar Lembrar senha (localStorage
    deste aparelho; desmarcar apaga). Catalogo: so tipo/ID. */
+/* iPhone salvo como app pode segurar HTML velho: confere a build
+   publicada sem cache e recarrega uma vez se houver design novo. */
+(function(){
+  var atual = 30;
+  try {
+    if (sessionStorage.getItem("mytv_build_check") === String(atual)) return;
+    sessionStorage.setItem("mytv_build_check", String(atual));
+    fetch(location.pathname + "?build-check=" + Date.now(), {cache:"no-store"}).then(function(r){ return r.text(); }).then(function(html){
+      var m = html.match(/name="mytv-build" content="(\d+)"/);
+      if (m && Number(m[1]) > atual){
+        var u = new URL(location.href); u.searchParams.set("v", m[1]); location.replace(u.toString());
+      }
+    }).catch(function(){});
+  } catch (e) {}
+})();
 var params = new URLSearchParams(location.search);
 var PONTE = params.get("ponte") || "https://minerandus-ec464-default-rtdb.firebaseio.com/mytvSamsung";
 var codigoUrl = (params.get("c") || params.get("codigo") || "").replace(/\D/g, "");
@@ -570,7 +611,7 @@ function prazoDesconexao(){
 }
 function limparFantasma(){
   tocandoTipo = ""; barraBase = -1; barraMostrada = -1; barraItem = ""; seekDur = 0; barraAmostraTs = 0; relogioAmostras = []; relogioOffset = null;
-  $("barra-seek").style.display = "none"; $("tocando-agora").style.display = "none";
+  $("barra-seek").style.display = "none"; $("tocando-agora").style.display = "none"; $("controle-simples").style.display = "block";
   $("btn-menos30").style.display = "none"; $("btn-mais30").style.display = "none";
   $("loginTv").style.display = "none";
   catalogoPedido = false;
@@ -643,7 +684,9 @@ function aplicarEstado(e){
   var ehFilme = tocandoTipo === "filme" || tocandoTipo === "episodio";
   $("barra-seek").style.display = ehFilme ? "block" : "none";
   $("tocando-agora").style.display = ehFilme ? "block" : "none";
-  if (ehFilme && e.tocando){ $("tocando-nome").textContent = e.tocando.nome || ""; var capa=$("tocando-capa"); if (e.tocando.icone && capa.getAttribute("src") !== e.tocando.icone) capa.src = e.tocando.icone; capa.style.display = e.tocando.icone ? "block" : "none"; }
+  $("controle-simples").style.display = ehFilme ? "none" : "block";
+  if (ehFilme) agora.textContent = "Tocando na TV";
+  if (ehFilme && e.tocando){ $("tocando-nome").textContent = e.tocando.nome || ""; var capa=$("tocando-capa"), fundo=$("tocando-capa-fundo"); if (e.tocando.icone && capa.getAttribute("src") !== e.tocando.icone){ capa.src = e.tocando.icone; fundo.src = e.tocando.icone; } capa.style.display = e.tocando.icone ? "block" : "none"; fundo.style.display = e.tocando.icone ? "block" : "none"; $("tocando-capa-vazia").style.display = e.tocando.icone ? "none" : "flex"; }
   $("btn-menos30").style.display = ehFilme ? "" : "none";
   $("btn-mais30").style.display = ehFilme ? "" : "none";
   var dur = e.duracaoMs || 0, pos = e.posicaoMs || 0;
