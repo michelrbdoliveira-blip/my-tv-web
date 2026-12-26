@@ -131,11 +131,11 @@ button:active{transform:scale(.97)}
 <section class="pagina" id="pag-series"></section>
 <section class="pagina" id="pag-guia"></section>
 <section class="pagina" id="pag-controle">
-<div class="barra"><div class="tempos"><span id="t-atual">--:--</span><span id="t-total">--:--</span></div>
+<div class="barra" id="barra-seek" style="display:none"><div class="tempos"><span id="t-atual">--:--</span><span id="t-total">--:--</span></div>
 <input type="range" id="seek" min="0" max="1000" value="0" disabled>
 <div id="seek-dica" style="text-align:center;color:#c9a8f5;font-size:13px">Arraste para avançar ou voltar no filme/episódio</div></div>
 <div class="fileira"><button class="grande" onclick="tecla('pausa')"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg> Pausar / Continuar</button></div>
-<div class="fileira"><button onclick="tecla('-30')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5v6h6"/><path d="M4.5 11a8 8 0 1 1-1 5"/></svg> 30s</button><button onclick="tecla('+30')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v6h-6"/><path d="M19.5 11a8 8 0 1 0 1 5"/></svg> 30s</button>
+<div class="fileira"><button id="btn-menos30" style="display:none" onclick="tecla('-30')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5v6h6"/><path d="M4.5 11a8 8 0 1 1-1 5"/></svg> 30s</button><button id="btn-mais30" style="display:none" onclick="tecla('+30')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v6h-6"/><path d="M19.5 11a8 8 0 1 0 1 5"/></svg> 30s</button>
 <button onclick="tecla('canal-')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M9 12.5h6"/></svg> Canal</button><button onclick="tecla('canal+')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M12 9.5v6M9 12.5h6"/></svg> Canal</button></div>
 <div class="pad">
 <span></span><button aria-label="Cima" onclick="tecla('cima')"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg></button><span></span>
@@ -416,7 +416,7 @@ function trocarTv(){
   $("parear").style.display = "flex";
 }
 var catalogoPedido = false;
-var seekArrastando = false, seekSegurarAte = 0, seekDur = 0;
+var seekArrastando = false, seekSegurarAte = 0, seekDur = 0, tocandoTipo = "";
 /* Conexao com folga: a TV publica heartbeat (hb) a cada ~3s. Uma falha
    de leitura NAO declara desconectado nem reabre o login — so silencio
    longo de verdade (45s sem hb novo). Frescor pelo hb recebido aqui no
@@ -473,20 +473,25 @@ function aplicarEstado(e){
   agora.textContent = e.tocando
     ? "Tocando: " + (e.tocando.num ? e.tocando.num + " · " : "") + e.tocando.nome
     : "Conectado na Samsung";
+  /* Canal ao vivo NAO tem barra nem 30s (nao finge funcao): somem.
+     Filme/episodio: barra arrastavel com tempo atual/total de verdade. */
+  tocandoTipo = (e.tocando && e.tocando.tipo) || "";
+  var ehFilme = tocandoTipo === "filme" || tocandoTipo === "episodio";
+  $("barra-seek").style.display = ehFilme ? "block" : "none";
+  $("btn-menos30").style.display = ehFilme ? "" : "none";
+  $("btn-mais30").style.display = ehFilme ? "" : "none";
   var dur = e.duracaoMs || 0, pos = e.posicaoMs || 0;
-  if (dur > 0) seekDur = dur;
-  if (e.tocando && e.tocando.tipo === "canal") seekDur = 0;
+  seekDur = (ehFilme && dur > 0) ? dur : 0;
   $("seek").disabled = !(seekDur > 0);
   var segurando = seekArrastando || Date.now() < seekSegurarAte;
   if (!segurando){
-    if (seekDur > 0) $("seek").value = Math.round(pos / seekDur * 1000);
+    if (seekDur > 0) $("seek").value = Math.round(Math.min(pos, seekDur) / seekDur * 1000);
     $("t-atual").textContent = fmtTempo(pos);
   }
   $("t-total").textContent = fmtTempo(seekDur);
-  var ehFilme = e.tocando && e.tocando.tipo && e.tocando.tipo !== "canal";
   $("seek-dica").textContent = seekDur > 0
-    ? "Arraste para avançar ou voltar no filme/episódio"
-    : (ehFilme ? "Carregando o tempo do filme…" : "Arraste para avançar ou voltar no filme/episódio");
+    ? "Arraste para avançar ou voltar"
+    : "Carregando o tempo do filme…";
 }
 function fmtTempo(ms){
   if (!ms) return "--:--";
@@ -634,6 +639,9 @@ function favorito(it, btn){
   }).catch(function(e){ toast(erroTexto(e)); });
 }
 function tecla(t){
+  if ((t === "-30" || t === "+30") && tocandoTipo !== "filme" && tocandoTipo !== "episodio"){
+    toast("Só no filme/episódio"); return;
+  }
   /* acao aparece na hora, sem esperar a TV confirmar */
   var otimista = {"vol+":"Volume +","vol-":"Volume −","canal+":"Canal +","canal-":"Canal −","pausa":"Pausar / Continuar","-30":"Voltando 30s","+30":"Avançando 30s"};
   if (otimista[t]) toast(otimista[t]);
@@ -650,6 +658,7 @@ $("seek").addEventListener("input", function(){
   if (seekDur > 0) $("t-atual").textContent = fmtTempo(seekAlvoMs());
 });
 $("seek").addEventListener("change", function(){
+  if (tocandoTipo !== "filme" && tocandoTipo !== "episodio") return;
   var fracao = Number($("seek").value) / 1000;
   var alvoMs = seekDur > 0 ? seekAlvoMs() : -1;
   seekArrastando = false;
