@@ -9,13 +9,25 @@ var PONTE='https://minerandus-ec464-default-rtdb.firebaseio.com/mytvSamsung';
 var params=new URLSearchParams(location.search),codigo=params.get('c')||localStorage.getItem('mygameCodigo')||'';
 if(/^[0-9]{10}$/.test(codigo))localStorage.setItem('mygameCodigo',codigo);
 else{codigo=prompt('Código da TV (10 números):','')||'';if(/^[0-9]{10}$/.test(codigo))localStorage.setItem('mygameCodigo',codigo);}
-document.getElementById('info').textContent=/^[0-9]{10}$/.test(codigo)?'Pareado com a TV · link salvo neste celular':'Código inválido — leia o QR na TV';
+document.getElementById('info').textContent=/^[0-9]{10}$/.test(codigo)?'Pareado · plugue/pareie um joystick ou use o toque':'Código inválido — leia o QR na TV';
 var estado={},seq=Date.now(),enviando=false,pendente=false;
 function enviar(){if(!/^[0-9]{10}$/.test(codigo))return;if(enviando){pendente=true;return;}enviando=true;seq++;
  fetch(PONTE+'/'+codigo+'/comando.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({seq:seq,acao:'joy',botoes:estado,ts:Date.now()})}).then(function(){enviando=false;if(pendente){pendente=false;enviar();}}).catch(function(){enviando=false;});}
 ['cima','baixo','esquerda','direita','a','b','select','start'].forEach(function(nome){var el=document.getElementById(nome);
- function liga(e){e.preventDefault();if(!estado[nome]){estado[nome]=1;el.classList.add('on');enviar();if(navigator.vibrate)navigator.vibrate(10);}}
- function desliga(e){e.preventDefault();if(estado[nome]){estado[nome]=0;el.classList.remove('on');enviar();}}
+ function liga(e){e.preventDefault();if(!toque[nome]){toque[nome]=1;aplicarEstado();if(navigator.vibrate)navigator.vibrate(10);}}
+ function desliga(e){e.preventDefault();if(toque[nome]){toque[nome]=0;aplicarEstado();}}
  el.addEventListener('touchstart',liga,{passive:false});el.addEventListener('touchend',desliga,{passive:false});el.addEventListener('touchcancel',desliga,{passive:false});
  el.addEventListener('mousedown',liga);el.addEventListener('mouseup',desliga);el.addEventListener('mouseleave',desliga);});
+
+// Joystick fisico plugado/pareado no celular (Gamepad API); toque continua reserva.
+var toque={};
+function aplicarEstado(){var mudou=false;['cima','baixo','esquerda','direita','a','b','select','start'].forEach(function(n){var v=(toque[n]||padEstado[n])?1:0;if(estado[n]!==v){estado[n]=v;mudou=true;document.getElementById(n).classList.toggle('on',!!v);}});if(mudou)enviar();}
+var padEstado={};
+window.addEventListener('gamepadconnected',function(e){document.getElementById('info').textContent='Joystick detectado: '+e.gamepad.id.slice(0,40)+' · jogando';});
+window.addEventListener('gamepaddisconnected',function(){padEstado={};aplicarEstado();document.getElementById('info').textContent='Joystick desconectado · toque continua';});
+setInterval(function(){if(!navigator.getGamepads)return;var pads=navigator.getGamepads(),g=null,i;for(i=0;i<pads.length;i++)if(pads[i]&&pads[i].connected){g=pads[i];break;}if(!g)return;
+ function bt(n){return g.buttons[n]&&g.buttons[n].pressed?1:0;}
+ var ax=g.axes[0]||0,ay=g.axes[1]||0;
+ padEstado={esquerda:(bt(14)||ax<-0.5)?1:0,direita:(bt(15)||ax>0.5)?1:0,cima:(bt(12)||ay<-0.5)?1:0,baixo:(bt(13)||ay>0.5)?1:0,a:bt(0),b:bt(1),select:bt(8),start:bt(9)};
+ aplicarEstado();},50);
 </script></body></html>
