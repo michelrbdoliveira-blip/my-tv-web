@@ -392,11 +392,14 @@ function favorito(it, btn){
 function tecla(t){
   comando({acao:"tecla", tecla:t}, true).then(function(a){
     if (!a.ok) toast(a.msg || "A TV não respondeu.");
+    else if (a.msg) toast(a.msg);
   }).catch(function(e){ toast(erroTexto(e)); });
 }
 $("seek").addEventListener("change", function(){
-  /* posicao absoluta depende do player da TV; -30/+30 sao o caminho seguro */
-  toast("Use −30s / +30s nesta TV.");
+  var fracao = Number($("seek").value) / 1000;
+  comando({acao:"seek", fracao:fracao}, true).then(function(a){
+    toast(a.ok ? (a.msg || "Pronto") : (a.msg || "A TV não deixou buscar."));
+  }).catch(function(e){ toast(erroTexto(e)); });
 });
 
 function carregarGuia(offset){
