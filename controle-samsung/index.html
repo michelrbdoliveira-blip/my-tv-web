@@ -500,12 +500,12 @@ function pintarBarra(){
   if (tocandoTipo !== "filme" && tocandoTipo !== "episodio") return;
   if (seekArrastando) return;
   var pos = barraPosAgora();
-  if (pos < 0 || seekDur <= 0) return;
+  if (pos < 0) return; /* contador anda mesmo se a duracao ainda nao veio */
   /* nunca volta sozinha tocando: so seek explicito/pausa/troca
      reposicionam (ancorarBarra com snap "seek" zera a mostrada) */
   if (barraMostrada >= 0 && pos < barraMostrada && !barraPausado) pos = barraMostrada;
   barraMostrada = pos;
-  var pct = Math.min(pos, seekDur) / seekDur * 100;
+  var pct = seekDur > 0 ? Math.min(pos, seekDur) / seekDur * 100 : 0;
   $("seek").value = Math.round(pct * 10);
   /* preenchimento visivel na hora (iPhone nao pinta so o accent) */
   $("seek").style.setProperty("--fill", "linear-gradient(90deg,#d18cff " + pct + "%,#3a1a6e " + pct + "%)");
@@ -634,7 +634,7 @@ function aplicarEstado(e){
   $("seek").disabled = !(seekDur > 0);
   var itemId = ehFilme && e.tocando ? String(e.tocando.tipo) + ":" + String(e.tocando.id) : "";
   if (!ehFilme){ barraBase = -1; barraMostrada = -1; barraItem = ""; barraAlvoVisto = -1; }
-  else if (seekDur > 0 && !seekArrastando){
+  else if (!seekArrastando){
     var trocou = itemId !== barraItem;
     if (trocou){ barraBase = -1; barraMostrada = -1; }
     barraItem = itemId;
@@ -665,9 +665,9 @@ function fmtTempo(ms){
   return (h ? h + ":" + String(m).padStart(2,"0") : m) + ":" + String(ss).padStart(2,"0");
 }
 function ancorarDoAck(a){
-  if (!a || typeof a.tempoMs !== "number" || !(a.duracaoMs > 0)) return false;
+  if (!a || typeof a.tempoMs !== "number") return false;
   if (typeof a.tempoTs === "number" && barraAmostraTs && a.tempoTs < barraAmostraTs) return false; /* ack velho nao volta a barra */
-  seekDur = a.duracaoMs;
+  if (a.duracaoMs > 0) seekDur = a.duracaoMs;
   if (typeof a.tempoTs === "number") barraAmostraTs = a.tempoTs;
   var andando = a.tempoAndando !== false && !a.pausado;
   ancorarBarra(compensarTempo(a.tempoMs, a.tempoTs, andando), a.pausado, Date.now() < seekSegurarAte ? "seek" : (andando ? true : "parado"));
