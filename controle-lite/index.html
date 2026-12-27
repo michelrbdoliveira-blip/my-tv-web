@@ -295,15 +295,61 @@ function esperarAck(seq, timeoutMs){
   }
   return volta();
 }
-function enviarComando(cmd, timeoutMs){
-  cmd.seq = ++seqComando;
-  return ponteReq("PUT", "/comando", cmd, 10000).then(function(){
-    return esperarAck(cmd.seq, timeoutMs);
+/* V6: FILA UNICA. A ponte tem uma gaveta so de comando e
+   uma so de resposta; disparar categorias+itens (ou as 3
+   buscas) ao mesmo tempo fazia um pedido apagar o outro
+   antes de a TV ler -- era o "nao carrega nada" (provado
+   na ponte real: 11 de 18 pedidos perdidos). Agora um
+   comando por vez: categorias primeiro (chips pintam),
+   depois itens; toque do usuario fura a fila de catalogo. */
+var filaPonte = [], ponteEmVoo = false, pontePorChave = {};
+function enfileirarPonte(chave, prioridade, tarefa){
+  if (chave && pontePorChave[chave]) return pontePorChave[chave];
+  var promessa = new Promise(function(resolve, reject){
+    var item = {chave: chave, tarefa: tarefa,
+                resolve: resolve, reject: reject};
+    if (prioridade) filaPonte.unshift(item);
+    else filaPonte.push(item);
+  });
+  if (chave){
+    pontePorChave[chave] = promessa;
+    var limpar = function(){
+      if (pontePorChave[chave] === promessa)
+        delete pontePorChave[chave];
+    };
+    promessa.then(limpar, limpar);
+  }
+  bombearFilaPonte();
+  return promessa;
+}
+function bombearFilaPonte(){
+  if (ponteEmVoo) return;
+  var item = filaPonte.shift();
+  if (!item) return;
+  ponteEmVoo = true;
+  var fim = function(){
+    ponteEmVoo = false;
+    bombearFilaPonte();
+  };
+  item.tarefa().then(function(r){
+    fim(); item.resolve(r);
+  }, function(e){
+    fim(); item.reject(e);
   });
 }
-function pedirPonte(pedido, timeoutMs){
-  pedido.id = "p" + (++pedidoSeq) + "-" + Date.now();
+function enviarComando(cmd, timeoutMs){
+  /* toque/login/seek: prioridade sobre catalogo enfileirado */
+  return enfileirarPonte("", true, function(){
+    cmd.seq = ++seqComando;
+    return ponteReq("PUT", "/comando", cmd, 10000)
+      .then(function(){
+        return esperarAck(cmd.seq, timeoutMs);
+      });
+  });
+}
+function pedirPonteUmaVez(pedido, timeoutMs){
   var fim = Date.now() + (timeoutMs || 45000);
+  var ultimoEstadoEm = Date.now();
   return ponteReq("PUT", "/comando",
       {seq: ++seqComando, acao: "catalogo", pedido: pedido},
       10000).then(function(){
@@ -315,17 +361,54 @@ function pedirPonte(pedido, timeoutMs){
           return r.dados || {};
         }
         if (Date.now() > fim)
-          throw new Error("a TV demorou para responder");
+          throw new Error("A TV demorou para responder. "
+            + "Confira se a My LiteTv está aberta nela.");
+        /* TV sumiu no meio: erro claro rapido, sem esperar
+           o prazo inteiro olhando para "Carregando". */
+        if (Date.now() - ultimoEstadoEm > 4000){
+          ultimoEstadoEm = Date.now();
+          return ponteReq("GET", "/estado", null, 6000)
+            .then(function(e){
+              if (!e || !e.ts || Date.now() - e.ts > 20000)
+                throw new Error("A TV não está respondendo. "
+                  + "Confira se a My LiteTv está aberta nela.");
+              return new Promise(function(res){
+                setTimeout(res, 300); }).then(volta);
+            }, function(){
+              return new Promise(function(res){
+                setTimeout(res, 500); }).then(volta);
+            });
+        }
         return new Promise(function(res){ setTimeout(res, 300); })
           .then(volta);
-      }, function(){
+      }, function(e){
+        if (e && /não está respondendo|demorou/.test(e.message))
+          throw e;
         if (Date.now() > fim)
-          throw new Error("a TV demorou para responder");
+          throw new Error("A TV demorou para responder. "
+            + "Confira se a My LiteTv está aberta nela.");
         return new Promise(function(res){ setTimeout(res, 500); })
           .then(volta);
       });
     }
     return volta();
+  });
+}
+function pedirPonte(pedido, timeoutMs){
+  pedido.id = "p" + (++pedidoSeq) + "-" + Date.now();
+  var chave = "cat:" + (pedido.modo || "") + ":"
+    + (pedido.area || "") + ":" + (pedido.cat || "")
+    + ":" + (pedido.offset || 0) + ":" + (pedido.termo || "")
+    + ":" + (pedido.serieId || "");
+  return enfileirarPonte(chave, false, function(){
+    return pedirPonteUmaVez(pedido, timeoutMs).catch(
+      function(e){
+        /* uma repeticao automatica, mesmo pedido: a TV
+           reconhece o id e nao refaz o trabalho a toa */
+        if (e && /não está respondendo/.test(e.message))
+          throw e;
+        return pedirPonteUmaVez(pedido, timeoutMs);
+      });
   });
 }
 function paramsDe(caminho){
@@ -1260,7 +1343,8 @@ function buscarSecao(area, cat, seq, jaMostrou){
     if (jaMostrou){ toast(erroTexto(e)); return; }
     s.carregou = false;
     $("pag-"+area).innerHTML = chips(area)
-      + '<div class="estado">Não consegui carregar da TV agora.'
+      + '<div class="estado">Não consegui carregar da TV agora.<br>'
+      + esc(erroTexto(e))
       + '<br><br><button class="mais" onclick="carregarSecao(\''
       + area + '\')">Tentar de novo</button></div>';
   });
