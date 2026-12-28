@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="MY TV Controle">
 <meta name="theme-color" content="#2a0a4a">
-<meta name="mytv-build" content="34">
+<meta name="mytv-build" content="35">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -33,22 +33,22 @@ main{padding:14px;max-width:760px;margin:0 auto}
 .linha{display:flex;gap:8px}
 .canal{flex:1;display:flex;align-items:center;gap:12px;text-align:left;padding:12px 14px;border-radius:16px;border:1px solid rgba(184,115,255,.3);background:rgba(78,21,133,.45);color:#fff;font-size:16px;font-weight:600;min-width:0}
 .canal small{display:block;color:#c9a8f5;font-weight:400;font-size:12px;margin-top:2px}
-.canal img{width:44px;height:44px;object-fit:contain;border-radius:10px;background:rgba(0,0,0,.25);flex:0 0 auto}
+.canal img{width:44px;height:44px;object-fit:contain;border-radius:10px;background:rgba(122,51,217,.45);flex:0 0 auto;opacity:0;transition:opacity .25s}.canal img.carregada{opacity:1}
 .canal .nome{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .estrela{flex:0 0 auto;width:56px;border-radius:16px;border:1px solid rgba(184,115,255,.3);background:rgba(78,21,133,.45);color:#c9a8f5;font-size:26px}
 .estrela.on{color:#ffd54f;border-color:#ffd54f}
 .grade{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
 @media(min-width:560px){.grade{grid-template-columns:repeat(4,1fr)}}
 .capa{display:block;width:100%;min-width:0;border:none;padding:0;background:none;color:#fff;text-align:left}
-.capa .img{display:block;width:100%;position:relative;aspect-ratio:2/3;border-radius:14px;overflow:hidden;background:rgba(20,5,40,.75);border:1px solid rgba(184,115,255,.35)}
-.capa img{width:100%;height:100%;object-fit:contain;display:block}
+.capa .img{display:block;width:100%;position:relative;aspect-ratio:2/3;border-radius:14px;overflow:hidden;background:radial-gradient(circle at 50% 32%,#7a33d9,#2a0a4a 74%);border:1px solid rgba(184,115,255,.35)}
+.capa img{width:100%;height:100%;object-fit:contain;display:block;opacity:0;transition:opacity .25s}.capa img.carregada{opacity:1}
 .capa .nome{position:absolute;left:0;right:0;bottom:0;padding:16px 8px 7px;font-size:12px;font-weight:700;line-height:1.25;background:linear-gradient(transparent,rgba(10,2,24,.94))}
 .estado{text-align:center;color:#dbcafe;padding:34px 12px;font-size:15px;line-height:1.5}
 .mais{width:100%;padding:15px;margin-top:12px;border-radius:16px;border:1px solid rgba(184,115,255,.5);background:rgba(78,21,133,.55);color:#fff;font-size:15px;font-weight:700}
 .guiaCanal{background:rgba(78,21,133,.45);border:1px solid rgba(184,115,255,.3);border-radius:16px;padding:12px 14px;margin-bottom:10px}
 .guiaCanal .topo{display:flex;align-items:center;gap:8px}
 .guiaCanal .nomeCanal{flex:1;display:flex;align-items:center;gap:10px;background:none;border:none;color:#fff;font-size:16px;font-weight:700;text-align:left;padding:0;min-width:0}
-.guiaCanal .nomeCanal img{width:40px;height:40px;object-fit:contain;border-radius:9px;background:rgba(0,0,0,.25)}
+.guiaCanal .nomeCanal img{width:40px;height:40px;object-fit:contain;border-radius:9px;background:rgba(122,51,217,.45);opacity:0;transition:opacity .25s}.guiaCanal .nomeCanal img.carregada{opacity:1}
 .guiaCanal .estrela{width:48px;height:44px;font-size:23px}
 .prog{margin-top:8px;border-radius:12px;background:rgba(10,2,24,.45);color:#dbcafe;padding:9px 12px;font-size:13px;line-height:1.4}
 .prog b{color:#fff}.prog.agoraP{background:#7a33d9;color:#fff}
@@ -235,7 +235,7 @@ button:active{transform:scale(.97)}
 /* iPhone salvo como app pode segurar HTML velho: confere a build
    publicada sem cache e recarrega uma vez se houver design novo. */
 (function(){
-  var atual = 34;
+  var atual = 35;
   try {
     if (sessionStorage.getItem("mytv_build_check") === String(atual)) return;
     sessionStorage.setItem("mytv_build_check", String(atual));
@@ -887,9 +887,124 @@ function chips(area){
       esc(c.nome) + (c.adulto ? " · PIN" : "") + '</button>';
   }).join("") + '</div>';
 }
+
+/* Capas leves (pedido do Michel, principalmente Animes):
+   so as visiveis/perto da tela entram na fila, poucas por
+   vez, tela primeiro e proximas da rolagem com calma. No
+   APK o cache persistente no celular guarda as capas ja
+   vistas (sobrevive fechar/abrir); aqui a memoria da pagina
+   evita baixar de novo ao voltar de aba/categoria/busca.
+   Capa lenta/falhando nao bloqueia as outras: placeholder
+   roxo com o nome e nova tentativa discreta ao reaparecer.
+   Adulto sem PIN ja vem sem icone da TV: nada vaza. */
+var capasMemoria = {}, capasFila = [], capasAtivas = 0,
+    capasOrdem = 0, capasFalhaEm = {};
+var CAPAS_POR_VEZ = 4, CAPAS_ESPERA_FALHA = 20000;
+function capaHtml(url){
+  if (!url) return "";
+  var pronta = capasMemoria[url] ? ' class="carregada"' : '';
+  var src = capasMemoria[url] ? ' src="' + esc(url) + '"' : '';
+  return '<img data-capa="' + esc(url) + '"' + src + pronta
+    + ' alt="" decoding="async">';
+}
+function capaAplicar(el, url){
+  if (!el) return;
+  el.src = url;
+  el.classList.add("carregada");
+}
+function capaDescarregar(){
+  while (capasAtivas < CAPAS_POR_VEZ && capasFila.length){
+    capasFila.sort(function(a,b){
+      return a.prio - b.prio || a.ordem - b.ordem; });
+    var job = capasFila.shift();
+    if (!job.els.length) continue;
+    if (capasMemoria[job.url]){
+      job.els.forEach(function(el){ capaAplicar(el, job.url); });
+      continue;
+    }
+    capasAtivas++;
+    (function(job){
+      var img = new Image(), feito = false;
+      var timer = setTimeout(function(){ terminar(false); }, 12000);
+      function terminar(ok){
+        if (feito) return; feito = true;
+        clearTimeout(timer); capasAtivas--;
+        if (ok){
+          capasMemoria[job.url] = 1;
+          delete capasFalhaEm[job.url];
+          job.els.forEach(function(el){ capaAplicar(el, job.url); });
+        } else {
+          capasFalhaEm[job.url] = Date.now();
+          job.els.forEach(function(el){
+            el.removeAttribute("src");
+            el.classList.remove("carregada");
+          });
+        }
+        capaDescarregar();
+      }
+      img.onload = function(){ terminar(true); };
+      img.onerror = function(){ terminar(false); };
+      img.src = job.url;
+    })(job);
+  }
+}
+function capaEnfileirar(el, prio){
+  var url = el.getAttribute("data-capa");
+  if (!url) return;
+  if (capasMemoria[url]){ capaAplicar(el, url); return; }
+  var falha = capasFalhaEm[url];
+  if (falha && Date.now() - falha < CAPAS_ESPERA_FALHA) return;
+  for (var i = 0; i < capasFila.length; i++){
+    if (capasFila[i].url === url){
+      if (capasFila[i].els.indexOf(el) < 0) capasFila[i].els.push(el);
+      if (prio < capasFila[i].prio) capasFila[i].prio = prio;
+      capaDescarregar(); return;
+    }
+  }
+  capasFila.push({url:url, els:[el], prio:prio, ordem:capasOrdem++});
+  capaDescarregar();
+}
+function observarCapas(raiz){
+  var els = (raiz || document).querySelectorAll("img[data-capa]");
+  if (!window.IntersectionObserver){
+    els.forEach(function(el){ capaEnfileirar(el, 1); });
+    return;
+  }
+  if (!window._obsCapas){
+    window._obsCapas = new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        if (!e.isIntersecting) return;
+        var r = e.target.getBoundingClientRect();
+        var naTela = r.bottom > 0 && r.top < window.innerHeight;
+        capaEnfileirar(e.target, naTela ? 0 : 1);
+        window._obsCapas.unobserve(e.target);
+      });
+    }, {rootMargin:"900px 0px"});
+  }
+  els.forEach(function(el){
+    if (el.getAttribute("src") && el.classList.contains("carregada")) return;
+    window._obsCapas.observe(el);
+  });
+}
+/* Capa grande: prioridade maxima, fora da fila das listas. */
+function capaGrande(url){
+  if (!url) return;
+  capasMemoria[url] = 1;
+  var pre = new Image(); pre.src = url;
+}
+/* Capa grande entra na memoria com prioridade, sem tocar
+   no codigo da barra sincronizada. */
+(function(){
+  var el = document.getElementById("tocando-capa");
+  if (!el || !window.MutationObserver) return;
+  new MutationObserver(function(){
+    var u = el.getAttribute("src");
+    if (u) capaGrande(u);
+  }).observe(el, {attributes:true, attributeFilter:["src"]});
+})();
 function linhaCanal(it){
   return '<div class="linha"><button class="canal" onclick=\'tocarItem(' + JSON.stringify(it).replace(/'/g,"&#39;") + ')\'>' +
-    (it.icone ? '<img src="'+esc(it.icone)+'" alt="" loading="lazy" onerror="this.remove()">' : "") +
+    (it.icone ? capaHtml(it.icone) : "") +
     '<span class="nome">' + esc(it.num ? it.num + " · " : "") + esc(it.nome) + '</span></button>' +
     '<button class="estrela' + (it.favorito?" on":"") + '" aria-label="Favorito" onclick=\'favorito(' +
     JSON.stringify(it).replace(/'/g,"&#39;") + ',this)\'><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.9l-5.4 2.8 1.1-6.1L3.2 9.4l6.1-.8z"/></svg></button></div>';
@@ -900,7 +1015,7 @@ function cartaoCapa(it, area){
       + (area === "animes" ? ",'animes'" : "") + ')'
     : 'tocarItem(' + JSON.stringify(it).replace(/'/g,"&#39;") + ')';
   return '<button class="capa" onclick=\'' + acao + '\'><span class="img">' +
-    (it.icone ? '<img src="'+esc(it.icone)+'" alt="" loading="lazy" onerror="this.remove()">' : "") +
+    (it.icone ? capaHtml(it.icone) : "") +
     '<span class="nome">' + esc(it.nome) +
     (it.posMs > 10000 ? '<br><small>Continuar em ' + fmtTempo(it.posMs) + '</small>' : '') +
     '</span></span></button>';
@@ -958,6 +1073,7 @@ function desenharSecao(area){
       rodape = '<button class="mais" onclick="maisItens(\''+area+'\')">Mostrar mais (' + s.itens.length + ' de ' + s.total + ')</button>';
   }
   el.innerHTML = topoSecao(area) + corpo + rodape;
+  observarCapas(el);
   observarSentinelas();
   if (focado) focarBuscaCategoria(area, posCursor);
 }
@@ -1503,7 +1619,7 @@ function desenharGuia(){
     }
     return '<div class="guiaCanal"><div class="topo">' +
       '<button class="nomeCanal" onclick=\'tocarItem(' + JSON.stringify(it).replace(/'/g,"&#39;") + ')\'>' +
-      (it.icone ? '<img src="'+esc(it.icone)+'" alt="" loading="lazy" onerror="this.remove()">' : "") +
+      (it.icone ? capaHtml(it.icone) : "") +
       '<span>' + esc(it.num ? it.num + " · " : "") + esc(it.nome) + '</span></button>' +
       '<button class="estrela' + (it.favorito?" on":"") + '" onclick=\'favorito(' +
       JSON.stringify(it).replace(/'/g,"&#39;") + ',this)\'><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.9l-5.4 2.8 1.1-6.1L3.2 9.4l6.1-.8z"/></svg></button></div>' +
@@ -1511,6 +1627,7 @@ function desenharGuia(){
       '</div>';
   }).join("") + (guia.itens.length < guia.total
     ? '<button class="mais" onclick="carregarGuia('+guia.itens.length+')">Mostrar mais canais</button>' : "");
+  observarCapas(el);
 }
 
 var timerBusca = null;
@@ -1533,6 +1650,7 @@ function buscarGeral(){
         html += '</div>';
       });
       $("resultados-geral").innerHTML = html || '<div class="estado">Nada encontrado.</div>';
+      observarCapas($("resultados-geral"));
     }).catch(function(e){
       $("resultados-geral").innerHTML = '<div class="estado">' + esc(erroTexto(e)) + '</div>';
     });
