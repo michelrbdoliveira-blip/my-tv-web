@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="MY TV Controle">
 <meta name="theme-color" content="#2a0a4a">
-<meta name="mytv-build" content="32">
+<meta name="mytv-build" content="33">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -122,6 +122,10 @@ nav button.on{color:#fff}nav button.on .ic{color:#b873ff}
 #busca-geral{position:fixed;inset:0;z-index:15;background:linear-gradient(180deg,rgba(23,8,46,.98),rgba(71,26,133,.98));display:none;overflow-y:auto;padding:calc(env(safe-area-inset-top) + 16px) 14px 110px}
 #busca-geral.aberta{display:block}
 #busca-geral .caixa{max-width:760px;margin:0 auto}
+.busca-categoria{position:relative;margin:0 0 14px}
+.busca-categoria .busca{padding-left:46px;padding-right:48px;min-height:52px}
+.busca-categoria .icone-busca{position:absolute;left:15px;top:50%;transform:translateY(-50%);color:#c9a8f5;pointer-events:none;display:flex}
+.limpar-busca{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:40px;height:40px;border:none;border-radius:12px;background:rgba(184,115,255,.18);color:#fff;font-size:22px;line-height:1}
 .busca{width:100%;padding:13px 16px;border-radius:16px;border:1px solid rgba(184,115,255,.5);background:rgba(78,21,133,.55);color:#fff;font-size:16px;outline:none}
 .grupo{clear:both}.grupo h3{margin:18px 0 10px;color:#dbcafe}
 .voltar{background:none;border:none;color:#b873ff;font-size:16px;font-weight:700;padding:4px 0 12px}
@@ -229,7 +233,7 @@ button:active{transform:scale(.97)}
 /* iPhone salvo como app pode segurar HTML velho: confere a build
    publicada sem cache e recarrega uma vez se houver design novo. */
 (function(){
-  var atual = 31;
+  var atual = 33;
   try {
     if (sessionStorage.getItem("mytv_build_check") === String(atual)) return;
     sessionStorage.setItem("mytv_build_check", String(atual));
@@ -248,9 +252,9 @@ var codigo = (codigoUrl.length === 10 ? codigoUrl : (localStorage.getItem("mytv_
 if (codigo.length === 10) { try { localStorage.setItem("mytv_samsung_codigo", codigo); } catch (e) {} }
 var estado = null, pagina = "canais";
 var secoes = {
-  canais: { cats: null, cat: "__todos", itens: [], total: 0, carregou: false },
-  filmes: { cats: null, cat: "__todos", itens: [], total: 0, carregou: false },
-  series: { cats: null, cat: "__todos", itens: [], total: 0, carregou: false, serie: null }
+  canais: { cats: null, cat: "__todos", itens: [], total: 0, carregou: false, termoCat: "", buscaCat: null },
+  filmes: { cats: null, cat: "__todos", itens: [], total: 0, carregou: false, termoCat: "", buscaCat: null },
+  series: { cats: null, cat: "__todos", itens: [], total: 0, carregou: false, serie: null, termoCat: "", buscaCat: null }
 };
 var guia = { itens: [], total: 0, carregou: false };
 function $(id){return document.getElementById(id)}
@@ -784,41 +788,75 @@ function abrirPag(p){
 
 function garantirCats(area, cats){
   var resto = (cats || []).filter(function(c){
-    return c.id !== "__todos" && c.id !== "__fav" && c.id !== "__recentes";
+    return c.id !== "__todos" && c.id !== "__fav" && c.id !== "__recentes" && c.id !== "__novidades";
   });
   var fixas = [{id:"__todos", nome:"TODOS"}];
   if (area === "canais") fixas.push({id:"__fav", nome:"★ Favoritos"});
-  else fixas.push({id:"__recentes", nome:"Continuar assistindo"});
+  else {
+    fixas.push({id:"__recentes", nome:"Continuar assistindo"});
+    fixas.push({id:"__novidades", nome:"Novidades"});
+  }
   return fixas.concat(resto);
 }
 function carregarSecao(area){
   var s = secoes[area], el = $("pag-"+area);
-  el.innerHTML = '<div class="estado">Carregando da TV…</div>';
+  if (buscaCatAtiva(area)){ desenharSecao(area); tentarBuscaCategoria(area); return; }
+  var seq = s.seq = (s.seq || 0) + 1, cat = s.cat;
+  s.carregando = true; desenharSecao(area);
   pedir({modo:"categorias", area:area}).then(function(r){
+    if (seq !== s.seq) return null;
     s.cats = garantirCats(area, r.categorias || []);
-    return pedir({modo:"itens", area:area, cat:s.cat, offset:0, limite:60});
+    desenharSecao(area);
+    if (cat === "__novidades"){ carregarNovidades(area, true); return null; }
+    return pedir({modo:"itens", area:area, cat:cat, offset:0, limite:60});
   }).then(function(r){
-    s.itens = r.itens || []; s.total = r.total || s.itens.length; s.carregou = true;
+    if (!r || seq !== s.seq || cat !== s.cat) return;
+    s.itens = r.itens || []; s.total = r.total || s.itens.length;
+    s.carregou = true; s.carregando = false;
     desenharSecao(area);
   }).catch(function(e){
-    el.innerHTML = '<div class="estado">' + esc(erroTexto(e)) +
+    if (seq !== s.seq) return;
+    s.carregando = false;
+    el.innerHTML = topoSecao(area) + '<div class="estado">' + esc(erroTexto(e)) +
       '<br><br><button class="mais" onclick="carregarSecao(\''+area+'\')">Tentar de novo</button></div>';
+    observarSentinelas();
   });
 }
 function escolherCat(area, cat){
-  var s = secoes[area]; s.cat = cat; s.serie = null;
-  $("pag-"+area).innerHTML = '<div class="estado">Carregando da TV…</div>';
+  var s = secoes[area];
+  /* Trocar de categoria limpa a busca de dentro dela e
+     invalida resultado velho: nunca mistura categorias. */
+  clearTimeout(s.timerBuscaCat);
+  s.termoCat = ""; s.buscaCat = null;
+  s.buscaCatSeq = (s.buscaCatSeq || 0) + 1;
+  s.cat = cat; s.serie = null; s.itens = []; s.total = 0;
+  s.carregando = true;
+  var seq = s.seq = (s.seq || 0) + 1;
+  desenharSecao(area);
+  if (cat === "__novidades"){ carregarNovidades(area, true); return; }
   pedir({modo:"itens", area:area, cat:cat, offset:0, limite:60}).then(function(r){
+    if (seq !== s.seq || cat !== s.cat) return;
     s.itens = r.itens || []; s.total = r.total || s.itens.length;
+    s.carregando = false;
     desenharSecao(area);
-  }).catch(function(e){ toast(erroTexto(e)); desenharSecao(area); });
+  }).catch(function(e){
+    if (seq !== s.seq || cat !== s.cat) return;
+    s.carregando = false; toast(erroTexto(e)); desenharSecao(area);
+  });
 }
 function maisItens(area){
+  if (buscaCatAtiva(area)){ maisBuscaCategoria(area); return; }
   var s = secoes[area];
-  pedir({modo:"itens", area:area, cat:s.cat, offset:s.itens.length, limite:60}).then(function(r){
+  if (s.cat === "__novidades"){ carregarNovidades(area, false); return; }
+  if (s.maisCarregando) return;
+  s.maisCarregando = true;
+  var seq = s.seq, cat = s.cat;
+  pedir({modo:"itens", area:area, cat:cat, offset:s.itens.length, limite:60}).then(function(r){
+    s.maisCarregando = false;
+    if (seq !== s.seq || cat !== s.cat) return;
     s.itens = s.itens.concat(r.itens || []); s.total = r.total || s.total;
     desenharSecao(area);
-  }).catch(function(e){ toast(erroTexto(e)); });
+  }).catch(function(e){ s.maisCarregando = false; toast(erroTexto(e)); });
 }
 function chips(area){
   var s = secoes[area];
@@ -846,17 +884,303 @@ function cartaoCapa(it, area){
 }
 function desenharSecao(area){
   var s = secoes[area], el = $("pag-"+area);
-  if (area === "series" && s.serie){ desenharEpisodios(); return; }
-  var corpo = "";
-  if (!s.itens.length) corpo = '<div class="estado">' +
-    (s.cat === "__fav" ? "Nenhum favorito ainda. Toque na estrela de um canal." :
-     s.cat === "__recentes" ? "Nada para continuar ainda." : "Nada aqui.") + '</div>';
-  else if (area === "canais") corpo = '<div class="lista">' + s.itens.map(linhaCanal).join("") + '</div>';
-  else corpo = '<div class="grade">' + s.itens.map(function(it){return cartaoCapa(it,area)}).join("") + '</div>';
-  if (s.itens.length < s.total)
-    corpo += '<button class="mais" onclick="maisItens(\''+area+'\')">Mostrar mais (' + s.itens.length + ' de ' + s.total + ')</button>';
-  el.innerHTML = chips(area) + corpo;
+  if (area === "series" && s.serie && !buscaCatAtiva(area)){ desenharEpisodios(); return; }
+  var ativo = document.activeElement;
+  var focado = ativo && ativo.id === "busca-" + area;
+  var posCursor = focado ? ativo.selectionStart : null;
+  var corpo = "", rodape = "";
+  if (buscaCatAtiva(area)){
+    var b = s.buscaCat;
+    if (!b || b.cat !== s.cat)
+      corpo = '<div class="estado">Buscando nesta categoria…</div>';
+    else if (b.erro && !b.mostrados)
+      corpo = '<div class="estado">' + esc(b.erro) +
+        '<br><br><button class="mais" onclick="tentarBuscaCategoria(\''+area+'\')">Tentar de novo</button></div>';
+    else if (b.carregando && !b.mostrados)
+      corpo = '<div class="estado">Buscando nesta categoria…</div>';
+    else if (!b.mostrados)
+      corpo = '<div class="estado">Nada encontrado nesta categoria.</div>';
+    else if (area === "canais")
+      corpo = '<div class="lista">' + b.buffer.slice(0, b.mostrados).map(linhaCanal).join("") + '</div>';
+    else
+      corpo = '<div class="grade">' + b.buffer.slice(0, b.mostrados).map(function(it){return cartaoCapa(it,area)}).join("") + '</div>';
+    if (b && b.mostrados && (b.mostrados < b.buffer.length || !b.fim))
+      rodape = b.maisErro
+        ? '<button class="mais" onclick="tentarMaisBuscaCategoria(\''+area+'\')">Tentar carregar mais</button>'
+        : sentinelaHtml(area, b.maisCarregando);
+  } else {
+    if (!s.itens.length) corpo = '<div class="estado">' +
+      (s.novErro && s.cat === "__novidades" ? esc(s.novErro) +
+        '<br><br><button class="mais" onclick="carregarNovidades(\''+area+'\',true)">Tentar de novo</button>' :
+       s.carregando ? "Carregando da TV…" :
+       s.cat === "__fav" ? "Nenhum favorito ainda. Toque na estrela de um canal." :
+       s.cat === "__recentes" ? "Nada para continuar ainda." :
+       s.cat === "__novidades" ? "Nenhuma novidade ainda." : "Nada aqui.") + '</div>';
+    else if (area === "canais") corpo = '<div class="lista">' + s.itens.map(linhaCanal).join("") + '</div>';
+    else corpo = '<div class="grade">' + s.itens.map(function(it){return cartaoCapa(it,area)}).join("") + '</div>';
+    if (s.cat === "__novidades" && s.itens.length && s.itens.length < s.total)
+      rodape = s.novErro
+        ? '<button class="mais" onclick="carregarNovidades(\''+area+'\',false)">Tentar carregar mais</button>'
+        : sentinelaHtml(area, s.novCarregando);
+    else if (s.cat !== "__novidades" && s.itens.length < s.total)
+      rodape = '<button class="mais" onclick="maisItens(\''+area+'\')">Mostrar mais (' + s.itens.length + ' de ' + s.total + ')</button>';
+  }
+  el.innerHTML = topoSecao(area) + corpo + rodape;
+  observarSentinelas();
+  if (focado) focarBuscaCategoria(area, posCursor);
 }
+/* Busca dentro da categoria escolhida + Novidades, so na
+   pagina do controle: nada muda na TV. A TV nao manda data
+   de adicionado pelo protocolo atual, entao Novidades usa a
+   ordem recebida de TODOS invertida (fim da lista primeiro),
+   sem inventar data. Adulto sem PIN ja vem filtrado da TV. */
+function nomeCatAtual(area){
+  var s = secoes[area], nome = "";
+  (s.cats || []).forEach(function(c){ if (c.id === s.cat) nome = c.nome; });
+  return String(nome).replace(/^★\s*/, "");
+}
+function buscaCatAtiva(area){
+  var s = secoes[area];
+  return !!(s.termoCat && s.termoCat.trim().length >= 2);
+}
+function buscaCategoriaHtml(area){
+  var s = secoes[area], termo = s.termoCat || "";
+  var nome = nomeCatAtual(area);
+  var ph = nome && s.cat !== "__todos"
+    ? "Buscar em " + nome : "Buscar nesta categoria";
+  return '<div class="busca-categoria">'
+    + '<span class="icone-busca" aria-hidden="true">'
+    + '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" '
+    + 'stroke="currentColor" stroke-width="2.4" stroke-linecap="round">'
+    + '<circle cx="10.5" cy="10.5" r="6.5"/>'
+    + '<line x1="15.5" y1="15.5" x2="21" y2="21"/></svg></span>'
+    + '<input class="busca busca-cat" id="busca-' + area + '" '
+    + 'type="search" autocomplete="off" autocapitalize="none" '
+    + 'placeholder="' + esc(ph) + '" aria-label="' + esc(ph) + '" '
+    + 'value="' + esc(termo) + '" '
+    + 'oninput="digitarBuscaCategoria(\'' + area + '\',this.value)">'
+    + (termo
+      ? '<button class="limpar-busca" aria-label="Limpar busca" '
+        + 'onclick="limparBuscaCategoria(\'' + area + '\')">×</button>'
+      : '')
+    + '</div>';
+}
+function topoSecao(area){
+  return chips(area) + buscaCategoriaHtml(area);
+}
+function focarBuscaCategoria(area, pos){
+  var el = $("busca-" + area);
+  if (!el) return;
+  el.focus();
+  try {
+    var p = typeof pos === "number" ? pos : el.value.length;
+    el.setSelectionRange(p, p);
+  } catch (e) {}
+}
+function normBusca(t){
+  t = String(t || "").toLowerCase();
+  try { t = t.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); } catch (e) {}
+  return t;
+}
+function semDuplicar(lista, novos){
+  var vistos = {}, out = lista.slice();
+  out.forEach(function(it){ vistos[it.tipo + "|" + it.id] = 1; });
+  (novos || []).forEach(function(it){
+    var k = it.tipo + "|" + it.id;
+    if (!vistos[k]){ vistos[k] = 1; out.push(it); }
+  });
+  return out;
+}
+function sentinelaHtml(area, carregando){
+  return '<div class="estado sentinela" data-area="' + area
+    + '" style="padding:18px">'
+    + (carregando ? "Carregando mais…" : "") + '</div>';
+}
+function observarSentinelas(){
+  if (!window.IntersectionObserver){
+    if (!window._rolagemMais){
+      window._rolagemMais = true;
+      window.addEventListener("scroll", function(){
+        document.querySelectorAll(".sentinela").forEach(function(el){
+          var r = el.getBoundingClientRect();
+          if (r.top < window.innerHeight + 700)
+            maisItens(el.getAttribute("data-area"));
+        });
+      }, {passive:true});
+    }
+    return;
+  }
+  if (window._obsMais) window._obsMais.disconnect();
+  window._obsMais = new IntersectionObserver(function(es){
+    es.forEach(function(e){
+      if (e.isIntersecting)
+        maisItens(e.target.getAttribute("data-area"));
+    });
+  }, {rootMargin:"700px"});
+  document.querySelectorAll(".sentinela").forEach(function(el){
+    window._obsMais.observe(el);
+  });
+}
+function digitarBuscaCategoria(area, valor){
+  var s = secoes[area];
+  s.termoCat = valor; s.serie = null;
+  clearTimeout(s.timerBuscaCat);
+  var seq = s.buscaCatSeq = (s.buscaCatSeq || 0) + 1;
+  if (!buscaCatAtiva(area)){
+    s.buscaCat = null; desenharSecao(area); return;
+  }
+  s.buscaCat = {termo:valor.trim(), cat:s.cat, buffer:[],
+    mostrados:0, offsetScan:0, totalScan:0, fim:false,
+    carregando:true, maisCarregando:false, erro:"", maisErro:false};
+  desenharSecao(area);
+  s.timerBuscaCat = setTimeout(function(){
+    executarBuscaCategoria(area, seq, false);
+  }, 350);
+}
+function executarBuscaCategoria(area, seq, mais){
+  var s = secoes[area], b = s.buscaCat;
+  if (!b || seq !== s.buscaCatSeq || b.cat !== s.cat) return;
+  if (mais){ b.maisCarregando = true; b.maisErro = false; }
+  else { b.carregando = true; b.erro = ""; }
+  desenharSecao(area);
+  var alvo = b.mostrados + 20;
+  function valido(){
+    return seq === s.buscaCatSeq && s.buscaCat === b && b.cat === s.cat;
+  }
+  function pronto(){
+    if (!valido()) return;
+    b.mostrados = Math.min(alvo, b.buffer.length);
+    b.carregando = false; b.maisCarregando = false;
+    desenharSecao(area);
+  }
+  function falhou(e){
+    if (!valido()) return;
+    b.carregando = false; b.maisCarregando = false;
+    if (b.mostrados) b.maisErro = true; else b.erro = erroTexto(e);
+    desenharSecao(area);
+  }
+  /* TODOS/Novidades: a TV ja busca na area inteira (modo
+     busca, teto dela); aqui so fica a aba escolhida. */
+  if (b.cat === "__todos" || b.cat === "__novidades"){
+    if (b.fim){ pronto(); return; }
+    pedir({modo:"busca", termo:b.termo}).then(function(r){
+      if (!valido()) return;
+      var itens = (r.grupos && r.grupos[area]) || [];
+      b.buffer = semDuplicar([], itens);
+      b.fim = true;
+      pronto();
+    }).catch(falhou);
+    return;
+  }
+  /* Categoria de verdade/Favoritos/Continuar: varre as
+     paginas da categoria (60 por pedido, um de cada vez
+     p/ nao colidir na ponte) ate juntar 20 que casam. */
+  (function varrer(){
+    if (!valido()) return;
+    if (b.buffer.length >= alvo || b.fim){ pronto(); return; }
+    pedir({modo:"itens", area:area, cat:b.cat,
+      offset:b.offsetScan, limite:60}).then(function(r){
+      if (!valido()) return;
+      var itens = r.itens || [];
+      b.totalScan = r.total || b.totalScan;
+      b.offsetScan += itens.length;
+      var termo = normBusca(b.termo);
+      var casam = itens.filter(function(it){
+        return normBusca(it.nome).indexOf(termo) >= 0;
+      });
+      b.buffer = semDuplicar(b.buffer, casam);
+      if (!itens.length || b.offsetScan >= b.totalScan) b.fim = true;
+      varrer();
+    }).catch(falhou);
+  })();
+}
+function tentarBuscaCategoria(area){
+  var s = secoes[area];
+  if (!buscaCatAtiva(area)) return;
+  if (!s.buscaCat || s.buscaCat.cat !== s.cat
+      || s.buscaCat.termo !== s.termoCat.trim()){
+    s.buscaCat = {termo:s.termoCat.trim(), cat:s.cat, buffer:[],
+      mostrados:0, offsetScan:0, totalScan:0, fim:false,
+      carregando:true, maisCarregando:false, erro:"", maisErro:false};
+  }
+  var seq = s.buscaCatSeq = (s.buscaCatSeq || 0) + 1;
+  executarBuscaCategoria(area, seq, false);
+}
+function maisBuscaCategoria(area){
+  var s = secoes[area], b = s.buscaCat;
+  if (!b || b.carregando || b.maisCarregando || b.maisErro) return;
+  if (b.mostrados >= b.buffer.length && b.fim) return;
+  executarBuscaCategoria(area, s.buscaCatSeq, true);
+}
+function tentarMaisBuscaCategoria(area){
+  var b = secoes[area].buscaCat;
+  if (b) b.maisErro = false;
+  maisBuscaCategoria(area);
+}
+function limparBuscaCategoria(area){
+  var s = secoes[area];
+  clearTimeout(s.timerBuscaCat);
+  s.termoCat = ""; s.buscaCat = null;
+  s.buscaCatSeq = (s.buscaCatSeq || 0) + 1;
+  desenharSecao(area); focarBuscaCategoria(area, 0);
+}
+/* Novidades: fim da lista de TODOS primeiro, 20 por vez.
+   Sem data no protocolo, a ordem recebida invertida e o
+   recem-adicionado aproximado, sem inventar. */
+function carregarNovidades(area, reset){
+  var s = secoes[area];
+  if (s.novCarregando && !reset) return;
+  if (reset){
+    s.itens = []; s.total = 0; s.novErro = "";
+    s.nov = {total:null, buscados:0, buffer:[]};
+  }
+  var nov = s.nov || (s.nov = {total:null, buscados:0, buffer:[]});
+  var seq = s.seq;
+  s.novCarregando = true; s.carregando = !s.itens.length;
+  desenharSecao(area);
+  function valido(){
+    return seq === s.seq && s.cat === "__novidades" && s.nov === nov;
+  }
+  function pronto(){
+    if (!valido()) return;
+    var leva = nov.buffer.splice(0, 20);
+    s.itens = semDuplicar(s.itens, leva);
+    s.total = nov.total || s.itens.length;
+    s.carregou = true; s.carregando = false; s.novCarregando = false;
+    desenharSecao(area);
+  }
+  function falhou(e){
+    if (!valido()) return;
+    s.carregando = false; s.novCarregando = false;
+    s.novErro = erroTexto(e);
+    desenharSecao(area);
+  }
+  function encher(){
+    if (!valido()) return;
+    if (nov.buffer.length >= 20 || nov.buscados >= nov.total){
+      pronto(); return;
+    }
+    var limite = Math.min(60, nov.total - nov.buscados);
+    var offset = nov.total - nov.buscados - limite;
+    pedir({modo:"itens", area:area, cat:"__todos",
+      offset:offset, limite:limite}).then(function(r){
+      if (!valido()) return;
+      var itens = (r.itens || []).slice().reverse();
+      nov.buscados += limite;
+      nov.buffer = semDuplicar(nov.buffer, itens);
+      encher();
+    }).catch(falhou);
+  }
+  if (nov.total === null){
+    pedir({modo:"itens", area:area, cat:"__todos",
+      offset:0, limite:1}).then(function(r){
+      if (!valido()) return;
+      nov.total = r.total || 0;
+      encher();
+    }).catch(falhou);
+  } else encher();
+}
+
 function abrirSerie(serie){
   var s = secoes.series; s.serie = serie;
   $("pag-series").innerHTML = '<div class="estado">Carregando episódios da TV…</div>';
