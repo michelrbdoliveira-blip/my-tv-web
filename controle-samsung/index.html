@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="MY TV Controle">
 <meta name="theme-color" content="#2a0a4a">
-<meta name="mytv-build" content="37">
+<meta name="mytv-build" content="38">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -25,6 +25,10 @@ h1{margin:0;font-size:22px}h1 span{color:#b873ff}
 .lupaBtn{flex:0 0 auto;width:48px;height:48px;border-radius:16px;border:1px solid rgba(184,115,255,.55);background:rgba(78,21,133,.55);color:#fff;display:flex;align-items:center;justify-content:center}
 main{padding:14px;max-width:760px;margin:0 auto}
 .pagina{display:none}.pagina.ativa{display:block}
+.topoFixo{position:sticky;top:calc(env(safe-area-inset-top) + 67px);z-index:4;background:linear-gradient(180deg,rgba(23,8,46,.98),rgba(42,15,77,.98));margin:-14px -14px 12px;padding:10px 14px 2px;border-bottom:1px solid rgba(184,115,255,.25)}
+.topoFixo .cats{padding-bottom:8px}
+.topoFixo .busca-categoria{margin-bottom:10px}
+.topoFixo h2{margin:2px 0 10px}
 .cats{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 12px;scrollbar-width:none}
 .cats::-webkit-scrollbar{display:none}
 .chip{flex:0 0 auto;padding:9px 15px;border-radius:999px;border:1px solid rgba(184,115,255,.45);background:rgba(78,21,133,.5);color:#dbcafe;font-size:14px;font-weight:600}
@@ -119,9 +123,10 @@ nav button.on{color:#fff}nav button.on .ic{color:#b873ff}
 #scanner video{width:min(92vw,480px);aspect-ratio:1;object-fit:cover;border-radius:24px;border:2px solid rgba(184,115,255,.7);background:#000}
 #scanner p{color:#dbcafe;line-height:1.5;max-width:420px}
 #scanner button{width:min(92vw,420px);padding:16px;border:1px solid rgba(184,115,255,.55);border-radius:16px;background:rgba(78,21,133,.65);color:#fff;font-size:17px;font-weight:800}
-#busca-geral{position:fixed;inset:0;z-index:15;background:linear-gradient(180deg,rgba(23,8,46,.98),rgba(71,26,133,.98));display:none;overflow-y:auto;padding:calc(env(safe-area-inset-top) + 16px) 14px 110px}
-#busca-geral.aberta{display:block}
-#busca-geral .caixa{max-width:760px;margin:0 auto}
+#busca-geral{position:fixed;inset:0;z-index:15;background:linear-gradient(180deg,rgba(23,8,46,.98),rgba(71,26,133,.98));display:none;padding:calc(env(safe-area-inset-top) + 16px) 14px calc(env(safe-area-inset-bottom) + 16px)}
+#busca-geral.aberta{display:flex;flex-direction:column}
+#busca-geral .caixa{max-width:760px;margin:0 auto;width:100%;flex:1;display:flex;flex-direction:column;min-height:0}
+#resultados-geral{overflow-y:auto;flex:1;min-height:0;-webkit-overflow-scrolling:touch;padding-bottom:12px}
 .busca-categoria{position:relative;margin:0 0 14px}
 .busca-categoria .busca{padding-left:46px;padding-right:48px;min-height:52px}
 .busca-categoria .icone-busca{position:absolute;left:15px;top:50%;transform:translateY(-50%);color:#c9a8f5;pointer-events:none;display:flex}
@@ -261,7 +266,7 @@ var secoes = {
   animes: { cats: [{id:"__animes_filmes", nome:"Filmes"}, {id:"__animes_series", nome:"Séries"}],
     cat: "__animes_filmes", itens: [], total: 0, carregou: false, serie: null, termoCat: "", buscaCat: null }
 };
-var guia = { itens: [], total: 0, carregou: false };
+var guia = { itens: [], total: 0, carregou: false, termo: "" };
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
 function toast(t){var e=$("toast");e.textContent=t;e.style.opacity=1;clearTimeout(e._t);e._t=setTimeout(function(){e.style.opacity=0},2600)}
@@ -1221,7 +1226,10 @@ function buscaCategoriaHtml(area){
     + '</div>';
 }
 function topoSecao(area){
-  return chips(area) + buscaCategoriaHtml(area);
+  /* Categorias + busca fixas no topo em tudo (v0.7):
+     so a lista/capas rolam abaixo. */
+  return '<div class="topoFixo">' + chips(area)
+    + buscaCategoriaHtml(area) + '</div>';
 }
 function focarBuscaCategoria(area, pos){
   var el = $("busca-" + area);
@@ -1729,11 +1737,11 @@ function desenharEpisodios(){
           + 'Carregando mais episódios…</div>' : "");
   }
   $("pag-" + origem).innerHTML =
-    '<button class="voltar" onclick="voltarEpisodios()">'
+    '<div class="topoFixo"><button class="voltar" onclick="voltarEpisodios()">'
     + '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6L4 12l5 6M4 12h11a5 5 0 0 1 0 10h-3"/></svg> '
     + (origem === "animes" ? "Animes" : "Séries") + '</button>'
-    + '<h2 style="margin:4px 0 14px">' + esc(s.serie.nome)
-    + '</h2>' + chipsTemp + corpo;
+    + '<h2>' + esc(tituloLimpo(s.serie.nome, ""))
+    + '</h2>' + chipsTemp + '</div>' + corpo;
   if (rolagem) window.scrollTo(0, rolagem);
 }
 function tocarItem(it){
@@ -1850,10 +1858,36 @@ function horaGuia(v){
   var m = String(v).match(/(\d{2}):(\d{2})/);
   return m ? m[1] + ":" + m[2] : "";
 }
+function digitarBuscaGuia(v){
+  guia.termo = v; desenharGuia();
+  var el = $("busca-guia");
+  if (el){ el.focus();
+    try { el.setSelectionRange(el.value.length, el.value.length); }
+    catch (e) {} }
+}
+function topoGuia(){
+  return '<div class="topoFixo"><div class="cats">'
+    + '<button class="chip on">Guia</button></div>'
+    + '<div class="busca-categoria">'
+    + '<span class="icone-busca"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><line x1="15.5" y1="15.5" x2="21" y2="21"/></svg></span>'
+    + '<input class="busca" id="busca-guia" placeholder="Buscar no guia" '
+    + 'value="' + esc(guia.termo || "") + '" '
+    + 'oninput="digitarBuscaGuia(this.value)"></div></div>';
+}
 function desenharGuia(){
   var el = $("pag-guia");
-  if (!guia.itens.length){ el.innerHTML = '<div class="estado">Sem guia agora.</div>'; return; }
-  el.innerHTML = guia.itens.map(function(it){
+  if (!guia.itens.length){
+    el.innerHTML = topoGuia()
+      + '<div class="estado">Sem guia agora.</div>'; return; }
+  var termo = normBusca(guia.termo || "");
+  var itensGuia = termo ? guia.itens.filter(function(it){
+    return normBusca(it.nome).indexOf(termo) >= 0
+      || normBusca((it.agora || {}).titulo).indexOf(termo) >= 0;
+  }) : guia.itens;
+  if (!itensGuia.length){
+    el.innerHTML = topoGuia()
+      + '<div class="estado">Nada encontrado no guia.</div>'; return; }
+  el.innerHTML = topoGuia() + itensGuia.map(function(it){
     function prog(p, cls){
       if (!p) return "";
       return '<div class="prog '+cls+'"><b>' + esc(p.titulo || "Sem título") + '</b> ' +
