@@ -8,14 +8,14 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="MY TV Controle">
 <meta name="theme-color" content="#2a0a4a">
-<meta name="mytv-build" content="31">
+<meta name="mytv-build" content="32">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <title>MY TV Controle</title>
 <style>
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,sans-serif;background:linear-gradient(180deg,#17082e,#2a0f4d 55%,#471a85);color:#f7f2ff;min-height:100vh;padding-bottom:92px}
 header{display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:5;background:rgba(23,8,46,.94);padding:calc(env(safe-area-inset-top) + 14px) 16px 10px;border-bottom:1px solid rgba(184,115,255,.35)}
 .logo{width:42px;height:42px;border-radius:11px;background:linear-gradient(135deg,#7a33d9,#b873ff);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
@@ -39,8 +39,8 @@ main{padding:14px;max-width:760px;margin:0 auto}
 .estrela.on{color:#ffd54f;border-color:#ffd54f}
 .grade{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
 @media(min-width:560px){.grade{grid-template-columns:repeat(4,1fr)}}
-.capa{border:none;padding:0;background:none;color:#fff;text-align:left}
-.capa .img{position:relative;aspect-ratio:2/3;border-radius:14px;overflow:hidden;background:rgba(20,5,40,.75);border:1px solid rgba(184,115,255,.35)}
+.capa{display:block;width:100%;min-width:0;border:none;padding:0;background:none;color:#fff;text-align:left}
+.capa .img{display:block;width:100%;position:relative;aspect-ratio:2/3;border-radius:14px;overflow:hidden;background:rgba(20,5,40,.75);border:1px solid rgba(184,115,255,.35)}
 .capa img{width:100%;height:100%;object-fit:contain;display:block}
 .capa .nome{position:absolute;left:0;right:0;bottom:0;padding:16px 8px 7px;font-size:12px;font-weight:700;line-height:1.25;background:linear-gradient(transparent,rgba(10,2,24,.94))}
 .estado{text-align:center;color:#dbcafe;padding:34px 12px;font-size:15px;line-height:1.5}
@@ -123,7 +123,7 @@ nav button.on{color:#fff}nav button.on .ic{color:#b873ff}
 #busca-geral.aberta{display:block}
 #busca-geral .caixa{max-width:760px;margin:0 auto}
 .busca{width:100%;padding:13px 16px;border-radius:16px;border:1px solid rgba(184,115,255,.5);background:rgba(78,21,133,.55);color:#fff;font-size:16px;outline:none}
-.grupo h3{margin:18px 0 10px;color:#dbcafe}
+.grupo{clear:both}.grupo h3{margin:18px 0 10px;color:#dbcafe}
 .voltar{background:none;border:none;color:#b873ff;font-size:16px;font-weight:700;padding:4px 0 12px}
 button:active{transform:scale(.97)}
 </style>
