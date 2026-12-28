@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="MY TV Controle">
 <meta name="theme-color" content="#2a0a4a">
-<meta name="mytv-build" content="33">
+<meta name="mytv-build" content="34">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -174,6 +174,7 @@ button:active{transform:scale(.97)}
 <section class="pagina ativa" id="pag-canais"></section>
 <section class="pagina" id="pag-filmes"></section>
 <section class="pagina" id="pag-series"></section>
+<section class="pagina" id="pag-animes"></section>
 <section class="pagina" id="pag-guia"></section>
 <section class="pagina" id="pag-controle">
 <div class="tocandoAgora" id="tocando-agora" style="display:none">
@@ -209,6 +210,7 @@ button:active{transform:scale(.97)}
 <button class="on" data-pag="canais" onclick="abrirPag('canais')"><span class="ic"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M8 3l4 3 4-3"/></svg></span>Canais</button>
 <button data-pag="filmes" onclick="abrirPag('filmes')"><span class="ic"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M7 5v14M17 5v14"/></svg></span>Filmes</button>
 <button data-pag="series" onclick="abrirPag('series')"><span class="ic"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="2"/><path d="M7 4h13M4 10h16"/></svg></span>Séries</button>
+<button data-pag="animes" onclick="abrirPag('animes')"><span class="ic"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z"/><path d="M18.5 15.5l.9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9z"/></svg></span>Animes</button>
 <button data-pag="guia" onclick="abrirPag('guia')"><span class="ic"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M3 15h18M9 5v14"/></svg></span>Guia</button>
 <button data-pag="controle" onclick="abrirPag('controle')"><span class="ic"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2.5" width="8" height="19" rx="3"/><circle cx="12" cy="8" r="2.2"/><path d="M10.5 15h3M12 13.5v3"/></svg></span>Controle</button>
 </nav>
@@ -233,7 +235,7 @@ button:active{transform:scale(.97)}
 /* iPhone salvo como app pode segurar HTML velho: confere a build
    publicada sem cache e recarrega uma vez se houver design novo. */
 (function(){
-  var atual = 33;
+  var atual = 34;
   try {
     if (sessionStorage.getItem("mytv_build_check") === String(atual)) return;
     sessionStorage.setItem("mytv_build_check", String(atual));
@@ -254,7 +256,9 @@ var estado = null, pagina = "canais";
 var secoes = {
   canais: { cats: null, cat: "__todos", itens: [], total: 0, carregou: false, termoCat: "", buscaCat: null },
   filmes: { cats: null, cat: "__todos", itens: [], total: 0, carregou: false, termoCat: "", buscaCat: null },
-  series: { cats: null, cat: "__todos", itens: [], total: 0, carregou: false, serie: null, termoCat: "", buscaCat: null }
+  series: { cats: null, cat: "__todos", itens: [], total: 0, carregou: false, serie: null, termoCat: "", buscaCat: null },
+  animes: { cats: [{id:"__animes_filmes", nome:"Filmes"}, {id:"__animes_series", nome:"Séries"}],
+    cat: "__animes_filmes", itens: [], total: 0, carregou: false, serie: null, termoCat: "", buscaCat: null }
 };
 var guia = { itens: [], total: 0, carregou: false };
 function $(id){return document.getElementById(id)}
@@ -787,18 +791,27 @@ function abrirPag(p){
 }
 
 function garantirCats(area, cats){
+  if (area === "animes")
+    return [{id:"__animes_filmes", nome:"Filmes"},
+            {id:"__animes_series", nome:"Séries"}];
   var resto = (cats || []).filter(function(c){
-    return c.id !== "__todos" && c.id !== "__fav" && c.id !== "__recentes" && c.id !== "__novidades";
+    return c.id !== "__todos" && c.id !== "__fav" && c.id !== "__recentes" && c.id !== "__novidades" && c.id !== "__animes";
   });
   var fixas = [{id:"__todos", nome:"TODOS"}];
   if (area === "canais") fixas.push({id:"__fav", nome:"★ Favoritos"});
   else {
     fixas.push({id:"__recentes", nome:"Continuar assistindo"});
     fixas.push({id:"__novidades", nome:"Novidades"});
+    /* Animes so em Filmes (pedido do Michel): categoria
+       virtual, sem mudar nada na TV. */
   }
   return fixas.concat(resto);
 }
 function carregarSecao(area){
+  if (area === "animes"){
+    if (buscaCatAtiva(area)){ desenharSecao(area); tentarBuscaCategoria(area); return; }
+    carregarAnimesAba(true); return;
+  }
   var s = secoes[area], el = $("pag-"+area);
   if (buscaCatAtiva(area)){ desenharSecao(area); tentarBuscaCategoria(area); return; }
   var seq = s.seq = (s.seq || 0) + 1, cat = s.cat;
@@ -824,6 +837,14 @@ function carregarSecao(area){
 }
 function escolherCat(area, cat){
   var s = secoes[area];
+  if (area === "animes"){
+    clearTimeout(s.timerBuscaCat);
+    s.termoCat = ""; s.buscaCat = null;
+    s.buscaCatSeq = (s.buscaCatSeq || 0) + 1;
+    s.cat = cat; s.serie = null; s.itens = []; s.total = 0;
+    s.seq = (s.seq || 0) + 1;
+    carregarAnimesAba(true); return;
+  }
   /* Trocar de categoria limpa a busca de dentro dela e
      invalida resultado velho: nunca mistura categorias. */
   clearTimeout(s.timerBuscaCat);
@@ -848,6 +869,7 @@ function maisItens(area){
   if (buscaCatAtiva(area)){ maisBuscaCategoria(area); return; }
   var s = secoes[area];
   if (s.cat === "__novidades"){ carregarNovidades(area, false); return; }
+  if (area === "animes"){ carregarAnimesAba(false); return; }
   if (s.maisCarregando) return;
   s.maisCarregando = true;
   var seq = s.seq, cat = s.cat;
@@ -874,7 +896,8 @@ function linhaCanal(it){
 }
 function cartaoCapa(it, area){
   var acao = it.tipo === "serie"
-    ? 'abrirSerie(' + JSON.stringify(it).replace(/'/g,"&#39;") + ')'
+    ? 'abrirSerie(' + JSON.stringify(it).replace(/'/g,"&#39;")
+      + (area === "animes" ? ",'animes'" : "") + ')'
     : 'tocarItem(' + JSON.stringify(it).replace(/'/g,"&#39;") + ')';
   return '<button class="capa" onclick=\'' + acao + '\'><span class="img">' +
     (it.icone ? '<img src="'+esc(it.icone)+'" alt="" loading="lazy" onerror="this.remove()">' : "") +
@@ -884,7 +907,9 @@ function cartaoCapa(it, area){
 }
 function desenharSecao(area){
   var s = secoes[area], el = $("pag-"+area);
-  if (area === "series" && s.serie && !buscaCatAtiva(area)){ desenharEpisodios(); return; }
+  if ((area === "series" || area === "animes") && secoes.series.serie
+      && (secoes.series.origemEp || "series") === area
+      && !buscaCatAtiva(area)){ desenharEpisodios(); return; }
   var ativo = document.activeElement;
   var focado = ativo && ativo.id === "busca-" + area;
   var posCursor = focado ? ativo.selectionStart : null;
@@ -910,19 +935,26 @@ function desenharSecao(area){
         : sentinelaHtml(area, b.maisCarregando);
   } else {
     if (!s.itens.length) corpo = '<div class="estado">' +
-      (s.novErro && s.cat === "__novidades" ? esc(s.novErro) +
+      (s.aniErro && area === "animes" ? esc(s.aniErro) +
+        '<br><br><button class="mais" onclick="carregarAnimesAba(true)">Tentar de novo</button>' :
+       s.novErro && s.cat === "__novidades" ? esc(s.novErro) +
         '<br><br><button class="mais" onclick="carregarNovidades(\''+area+'\',true)">Tentar de novo</button>' :
        s.carregando ? "Carregando da TV…" :
        s.cat === "__fav" ? "Nenhum favorito ainda. Toque na estrela de um canal." :
        s.cat === "__recentes" ? "Nada para continuar ainda." :
-       s.cat === "__novidades" ? "Nenhuma novidade ainda." : "Nada aqui.") + '</div>';
+       s.cat === "__novidades" ? "Nenhuma novidade ainda." :
+       area === "animes" ? "Nenhum anime encontrado ainda." : "Nada aqui.") + '</div>';
     else if (area === "canais") corpo = '<div class="lista">' + s.itens.map(linhaCanal).join("") + '</div>';
     else corpo = '<div class="grade">' + s.itens.map(function(it){return cartaoCapa(it,area)}).join("") + '</div>';
-    if (s.cat === "__novidades" && s.itens.length && s.itens.length < s.total)
+    if (area === "animes" && s.itens.length && s.itens.length < s.total)
+      rodape = s.aniErro
+        ? '<button class="mais" onclick="carregarAnimesAba(false)">Tentar carregar mais</button>'
+        : sentinelaHtml(area, s.aniCarregando);
+    else if (s.cat === "__novidades" && s.itens.length && s.itens.length < s.total)
       rodape = s.novErro
         ? '<button class="mais" onclick="carregarNovidades(\''+area+'\',false)">Tentar carregar mais</button>'
         : sentinelaHtml(area, s.novCarregando);
-    else if (s.cat !== "__novidades" && s.itens.length < s.total)
+    else if (s.cat !== "__novidades" && area !== "animes" && s.itens.length < s.total)
       rodape = '<button class="mais" onclick="maisItens(\''+area+'\')">Mostrar mais (' + s.itens.length + ' de ' + s.total + ')</button>';
   }
   el.innerHTML = topoSecao(area) + corpo + rodape;
@@ -936,6 +968,8 @@ function desenharSecao(area){
    sem inventar data. Adulto sem PIN ja vem filtrado da TV. */
 function nomeCatAtual(area){
   var s = secoes[area], nome = "";
+  if (area === "animes")
+    return "Animes · " + (s.cat === "__animes_series" ? "Séries" : "Filmes");
   (s.cats || []).forEach(function(c){ if (c.id === s.cat) nome = c.nome; });
   return String(nome).replace(/^★\s*/, "");
 }
@@ -1059,6 +1093,20 @@ function executarBuscaCategoria(area, seq, mais){
     if (b.mostrados) b.maisErro = true; else b.erro = erroTexto(e);
     desenharSecao(area);
   }
+  /* Animes: varre as fontes de anime (categorias anime da
+     fonte + TODOS por titulo) filtrando o termo, um pedido
+     por vez p/ nao colidir na ponte. */
+  if (b.cat === "__animes_filmes" || b.cat === "__animes_series"){
+    var tipoAni = b.cat === "__animes_series" ? "series" : "filmes";
+    if (!b.aniScan) b.aniScan = novoScanAnimes(tipoAni);
+    var termoAni = normBusca(b.termo);
+    varrerAnimes(tipoAni, b.aniScan, alvo, function(it){
+      return normBusca(it.nome).indexOf(termoAni) >= 0;
+    }, valido, function(){
+      b.buffer = b.aniScan.buffer; pronto();
+    }, falhou);
+    return;
+  }
   /* TODOS/Novidades: a TV ja busca na area inteira (modo
      busca, teto dela); aqui so fica a aba escolhida. */
   if (b.cat === "__todos" || b.cat === "__novidades"){
@@ -1181,17 +1229,147 @@ function carregarNovidades(area, reset){
   } else encher();
 }
 
-function abrirSerie(serie){
-  var s = secoes.series; s.serie = serie;
-  $("pag-series").innerHTML = '<div class="estado">Carregando episódios da TV…</div>';
+/* Aba Animes (filmes e series, pedido do Michel): aba virtual
+   montada no celular, sem mudar nada na TV. Reune os itens
+   das categorias da fonte com anime/desenho japones no nome
+   e, varrendo TODOS, os titulos que indicam anime (marca
+   explicita ou franquia conhecida), sem duplicar. Adulto
+   sem PIN ja vem filtrado da TV e categoria adulta nem
+   entra como fonte. 20 por vez, rolando carrega mais. */
+function categoriaAnime(nome){
+  var n = " " + normBusca(nome) + " ";
+  return / (animes?|mangas?|otaku|shonen|shoujo|seinen|josei) /.test(n)
+    || n.indexOf(" desenho japones") >= 0
+    || n.indexOf(" animacao japonesa") >= 0;
+}
+var MARCAS_ANIME = ["naruto","boruto","dragon ball","one piece",
+  "pokemon","yu gi oh","digimon","beyblade","bakugan",
+  "sailor moon","cavaleiros do zodiaco","saint seiya",
+  "demon slayer","kimetsu no yaiba","jujutsu kaisen",
+  "attack on titan","shingeki no kyojin","death note",
+  "fullmetal alchemist","bleach","hunter x hunter",
+  "my hero academia","boku no hero","spy x family",
+  "chainsaw man","one punch man","mob psycho","evangelion",
+  "cowboy bebop","akira","ghost in the shell","studio ghibli",
+  "meu amigo totoro","a viagem de chihiro","o castelo animado",
+  "ponyo","your name","kimi no na wa","doraemon","astro boy",
+  "speed racer","yu yu hakusho","inuyasha","fairy tail",
+  "black clover","tokyo ghoul","sword art online","re zero",
+  "overlord","haikyuu","slam dunk","initial d","berserk",
+  "vinland saga","solo leveling","kaiju no 8","frieren",
+  "dandadan","dan da dan","mashle","blue lock","wind breaker",
+  "sakamoto days","one piece film","dragon ball super"];
+function tituloAnime(nome){
+  var n = " " + normBusca(nome) + " ";
+  if (/ (animes?|mangas?|otaku) /.test(n)) return true;
+  for (var i = 0; i < MARCAS_ANIME.length; i++)
+    if (n.indexOf(" " + MARCAS_ANIME[i] + " ") >= 0) return true;
+  return false;
+}
+function fontesAnimes(area){
+  var fixas = {"__todos":1,"__fav":1,"__recentes":1,
+    "__novidades":1,"__animes":1};
+  var fontes = (secoes[area].cats || []).filter(function(c){
+    return !fixas[c.id] && !c.adulto && categoriaAnime(c.nome);
+  }).map(function(c){ return {cat:c.id, nome:c.nome}; });
+  fontes.push({cat:"__todos", nome:"TODOS"});
+  return fontes;
+}
+function novoScanAnimes(area){
+  return {fontes:fontesAnimes(area), fonte:0, offset:0,
+    totalScan:null, buffer:[], fim:false};
+}
+function itemEhAnime(area, it, fonte){
+  if (fonte.cat !== "__todos") return true;
+  var nomeCat = "";
+  (secoes[area].cats || []).forEach(function(c){
+    if (String(c.id) === String(it.cat)) nomeCat = c.nome;
+  });
+  return categoriaAnime(nomeCat) || tituloAnime(it.nome);
+}
+function varrerAnimes(area, scan, alvo, filtro, valido, pronto, falhou){
+  if (!valido()) return;
+  if (scan.buffer.length >= alvo || scan.fim){ pronto(); return; }
+  if (scan.fonte >= scan.fontes.length){
+    scan.fim = true; pronto(); return;
+  }
+  var fonte = scan.fontes[scan.fonte];
+  pedir({modo:"itens", area:area, cat:fonte.cat,
+    offset:scan.offset, limite:60}).then(function(r){
+    if (!valido()) return;
+    var itens = r.itens || [];
+    scan.totalScan = r.total || scan.totalScan;
+    scan.offset += itens.length;
+    var casam = itens.filter(function(it){
+      return itemEhAnime(area, it, fonte)
+        && (!filtro || filtro(it));
+    });
+    scan.buffer = semDuplicar(scan.buffer, casam);
+    if (!itens.length || scan.offset >= scan.totalScan){
+      scan.fonte++; scan.offset = 0; scan.totalScan = null;
+    }
+    varrerAnimes(area, scan, alvo, filtro, valido, pronto, falhou);
+  }).catch(falhou);
+}
+function tipoAnimes(){
+  return secoes.animes.cat === "__animes_series" ? "series" : "filmes";
+}
+function carregarAnimesAba(reset){
+  var s = secoes.animes, tipo = tipoAnimes();
+  if (s.aniCarregando && !reset) return;
+  if (reset){
+    s.itens = []; s.total = 0; s.aniErro = ""; s.ani = null;
+  }
+  var seq = s.seq = (s.seq || 0) + (reset ? 0 : 0);
+  s.aniCarregando = true; s.carregando = !s.itens.length;
+  desenharSecao("animes");
+  function valido(){
+    return seq === s.seq && tipo === tipoAnimes();
+  }
+  function comecar(){
+    if (!valido()){ s.aniCarregando = false; return; }
+    if (!s.ani) s.ani = novoScanAnimes(tipo);
+    var ani = s.ani;
+    var jaNaTela = {};
+    s.itens.forEach(function(it){
+      jaNaTela[it.tipo + "|" + it.id] = 1; });
+    varrerAnimes(tipo, ani, 20, function(it){
+      return !jaNaTela[it.tipo + "|" + it.id];
+    }, valido, function(){
+      if (!valido() || s.ani !== ani) return;
+      var leva = ani.buffer.splice(0, 20);
+      s.itens = semDuplicar(s.itens, leva);
+      s.total = s.itens.length + ani.buffer.length
+        + (ani.fim ? 0 : 1);
+      s.carregou = true; s.carregando = false;
+      s.aniCarregando = false;
+      desenharSecao("animes");
+    }, function(e){
+      if (!valido()) return;
+      s.carregando = false; s.aniCarregando = false;
+      s.aniErro = erroTexto(e);
+      desenharSecao("animes");
+    });
+  }
+  /* Categorias do tipo (filmes/series) dizem quais sao as
+     categorias anime da fonte; sem elas, so o titulo. */
+  if (secoes[tipo].cats) comecar();
+  else pedir({modo:"categorias", area:tipo}).then(function(r){
+    secoes[tipo].cats = garantirCats(tipo, r.categorias || []);
+    comecar();
+  }).catch(function(){ comecar(); });
+}
+function abrirSerie(serie, origem){
+  var s = secoes.series; s.serie = serie; s.origemEp = origem || "series";
+  $("pag-" + s.origemEp).innerHTML = '<div class="estado">Carregando episódios da TV…</div>';
   pedir({modo:"episodios", serieId:serie.id, nome:serie.nome, icone:serie.icone, adulto:!!serie.adulto, offset:0, limite:60})
   .then(function(r){ s.episodios = r.itens || []; s.epTotal = r.total || s.episodios.length; desenharEpisodios(); })
-  .catch(function(e){ toast(erroTexto(e)); s.serie = null; desenharSecao("series"); });
+  .catch(function(e){ toast(erroTexto(e)); var o = s.origemEp || "series"; s.serie = null; desenharSecao(o); });
 }
 function desenharEpisodios(){
-  var s = secoes.series;
-  $("pag-series").innerHTML =
-    '<button class="voltar" onclick="secoes.series.serie=null;desenharSecao(\'series\')"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6L4 12l5 6M4 12h11a5 5 0 0 1 0 10h-3"/></svg> Séries</button>' +
+  var s = secoes.series, origem = s.origemEp || "series";
+  $("pag-" + origem).innerHTML =
+    '<button class="voltar" onclick="secoes.series.serie=null;desenharSecao(\'' + origem + '\')"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6L4 12l5 6M4 12h11a5 5 0 0 1 0 10h-3"/></svg> ' + (origem === "animes" ? "Animes" : "Séries") + '</button>' +
     '<h2 style="margin:4px 0 14px">' + esc(s.serie.nome) + '</h2>' +
     ((s.episodios||[]).length
       ? '<div class="lista">' + s.episodios.map(function(it){
