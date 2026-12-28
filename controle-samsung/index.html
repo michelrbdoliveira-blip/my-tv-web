@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="MY TV Controle">
 <meta name="theme-color" content="#2a0a4a">
-<meta name="mytv-build" content="36">
+<meta name="mytv-build" content="37">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -1071,6 +1071,45 @@ function tocarCartao(n, area){
     abrirSerie(it, area === "animes" ? "animes" : "series");
   else tocarItem(it);
 }
+/* Titulo limpo (v0.7): episodio do Continuar vinha
+   "T1 E1 · Serie - S01E01 - Capitulo" duplicado. Mantem
+   T/E e o nome do capitulo, sem repetir SxxExx/serie. */
+function tituloLimpo(nome, serieNome){
+  var t = String(nome || "").trim();
+  t = t.replace(/^T\d+\s+E\d+\s*·\s*/i, "");
+  if (serieNome){
+    var sn = String(serieNome).trim();
+    if (sn && t.toLowerCase().indexOf(sn.toLowerCase()) === 0)
+      t = t.slice(sn.length).replace(/^\s*[-–—:]\s*/, "");
+  }
+  t = t.replace(/^S\d{1,2}E\d{1,3}\s*[-–—:]?\s*/i, "");
+  t = t.replace(/\s*[-–—]\s*S\d{1,2}E\d{1,3}\s*[-–—:]?\s*/i, " - ");
+  return t.trim() || String(nome || "");
+}
+/* Ponto salvo do episodio visto no Continuar: a TV nao
+   manda posMs dentro da lista de episodios, entao a pagina
+   lembra (so no celular) p/ mostrar "Continuar em" e abrir
+   na temporada certa ao abrir a serie. */
+var posEpisodios = {};
+try { posEpisodios = JSON.parse(
+  localStorage.getItem("mytv_samsung_pos_eps") || "{}") || {}; }
+catch (e) { posEpisodios = {}; }
+if (typeof posEpisodios !== "object" || !posEpisodios)
+  posEpisodios = {};
+function lembrarPosEpisodio(it){
+  if (!it || it.tipo !== "episodio" || !(it.posMs > 10000)) return;
+  if (posEpisodios[it.id] === it.posMs) return;
+  posEpisodios[it.id] = it.posMs;
+  try { localStorage.setItem("mytv_samsung_pos_eps",
+    JSON.stringify(posEpisodios)); } catch (e) {}
+}
+function nomeCartao(it){
+  lembrarPosEpisodio(it);
+  if (it.tipo !== "episodio") return it.nome;
+  var m = String(it.nome || "").match(/^(T\d+\s+E\d+)\s*·\s*(.*)$/);
+  return m ? m[1] + " · " + tituloLimpo(m[2], "")
+           : tituloLimpo(it.nome, "");
+}
 function cartaoCapa(it, area){
   var n = ++cartaoSeq;
   cartoes[n] = it;
@@ -1082,7 +1121,7 @@ function cartaoCapa(it, area){
   return '<button class="capa" onclick="tocarCartao(' + n
     + ",'" + (area || "") + '\')"><span class="img">' +
     (it.icone ? capaHtml(it.icone) : "") +
-    '<span class="nome">' + esc(it.nome) +
+    '<span class="nome">' + esc(nomeCartao(it)) +
     (it.posMs > 10000 ? '<br><small>Continuar em ' + fmtTempo(it.posMs) + '</small>' : '') +
     '</span></span></button>';
 }
@@ -1562,6 +1601,10 @@ function temporadasDaSerie(s){
   return lista.sort(function(a,b){ return a-b; });
 }
 function abrirSerie(serie, origem){
+  /* Episodio (Continuar assistindo) nunca abre como serie:
+     toca direto no ponto salvo, sem "Carregando episodios"
+     eterno pedindo episodios de um episodio (v0.7). */
+  if (serie && serie.tipo === "episodio"){ tocarItem(serie); return; }
   var s = secoes.series;
   s.serie = serie; s.origemEp = origem || "series";
   s.epErro = "";
@@ -1588,6 +1631,10 @@ function carregarEpisodios(serie, offset){
   .then(function(r){
     if (s.serie !== serie) return;
     var itens = r.itens || [];
+    itens.forEach(function(it){
+      if (!(it.posMs > 10000) && posEpisodios[it.id])
+        it.posMs = posEpisodios[it.id];
+    });
     if (!offset){
       var tinhaCache = (s.episodios || []).length > 0;
       s.episodios = itens;
@@ -1610,6 +1657,10 @@ function carregarEpisodios(serie, offset){
     }
     episodiosCache[serie.id] =
       {episodios:s.episodios, total:s.epTotal};
+    /* Resposta vazia nao trava no "Carregando episodios":
+       aviso claro com Tentar de novo (v0.7). */
+    if (!s.episodios.length)
+      s.epErro = "Nenhum episódio encontrado nesta série.";
     desenharEpisodios();
     if (s.episodios.length < s.epTotal && itens.length)
       carregarEpisodios(serie, s.episodios.length);
@@ -1666,7 +1717,7 @@ function desenharEpisodios(){
         + 'onclick="tocarEpisodio(' + idx + ')">'
         + '<span class="ep-num">'
         + (d.ep ? "E" + d.ep : "▶") + '</span>'
-        + '<span class="nome">' + esc(d.titulo)
+        + '<span class="nome">' + esc(tituloLimpo(d.titulo, s.serie.nome))
         + (it.posMs > 10000
           ? '<br><small>Continuar em ' + fmtTempo(it.posMs)
             + '</small>' : '')
