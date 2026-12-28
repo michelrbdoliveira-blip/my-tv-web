@@ -965,7 +965,8 @@ function capaEnfileirar(el, prio){
   capaDescarregar();
 }
 function observarCapas(raiz){
-  var els = (raiz || document).querySelectorAll("img[data-capa]");
+  var base = raiz && raiz.querySelectorAll ? raiz : document;
+  var els = base.querySelectorAll("img[data-capa]");
   if (!window.IntersectionObserver){
     els.forEach(function(el){ capaEnfileirar(el, 1); });
     return;
