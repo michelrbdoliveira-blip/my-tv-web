@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="MY TV Controle">
 <meta name="theme-color" content="#2a0a4a">
-<meta name="mytv-build" content="35">
+<meta name="mytv-build" content="36">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -128,6 +128,7 @@ nav button.on{color:#fff}nav button.on .ic{color:#b873ff}
 .limpar-busca{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:40px;height:40px;border:none;border-radius:12px;background:rgba(184,115,255,.18);color:#fff;font-size:22px;line-height:1}
 .busca{width:100%;padding:13px 16px;border-radius:16px;border:1px solid rgba(184,115,255,.5);background:rgba(78,21,133,.55);color:#fff;font-size:16px;outline:none}
 .grupo{clear:both}.grupo h3{margin:18px 0 10px;color:#dbcafe}
+.ep-num{flex:0 0 auto;min-width:52px;text-align:center;padding:6px 8px;border-radius:10px;background:rgba(184,115,255,.22);color:#dbcafe;font-size:13px;font-weight:800}
 .voltar{background:none;border:none;color:#b873ff;font-size:16px;font-weight:700;padding:4px 0 12px}
 button:active{transform:scale(.97)}
 </style>
@@ -299,7 +300,7 @@ function esperar(fn, limiteMs, msgErro){
     })();
   });
 }
-function comando(cmd, esperaAck){
+function comandoDireto(cmd, esperaAck){
   cmd.seq = Date.now() * 1000 + Math.floor(Math.random()*1000);
   return ponte("PUT", "/comando", cmd).then(function(){
     if (!esperaAck) return null;
@@ -310,7 +311,7 @@ function comando(cmd, esperaAck){
     });
   });
 }
-function pedir(pedido){
+function pedirDireto(pedido){
   pedido.id = "p" + Date.now() + Math.floor(Math.random()*100000);
   var cmd = {acao:"catalogo", pedido:pedido};
   cmd.seq = Date.now() * 1000 + Math.floor(Math.random()*1000);
@@ -325,6 +326,40 @@ function pedir(pedido){
     if (r.erro) throw new Error(r.erro);
     return r;
   });
+}
+/* Fila unica da ponte (v0.6): a ponte tem UMA gaveta de
+   comando e UMA de resposta. Sem fila, pedido de fundo
+   (busca varrendo, Animes, Novidades) apagava o pedido de
+   episodios antes de a TV ler: "nao abre os episodios".
+   Um por vez; toque/episodios/login furam a fila de
+   catalogo e sao os proximos, sem esperar a varredura. */
+var filaPonte = [], filaPonteRodando = false;
+function enfileirarPonte(prio, trabalho){
+  return new Promise(function(resolve, reject){
+    filaPonte.push({prio:prio, trabalho:trabalho,
+      resolve:resolve, reject:reject});
+    filaPonte.sort(function(a,b){ return a.prio - b.prio; });
+    bombearFilaPonte();
+  });
+}
+function bombearFilaPonte(){
+  if (filaPonteRodando) return;
+  var job = filaPonte.shift();
+  if (!job) return;
+  filaPonteRodando = true;
+  job.trabalho().then(function(v){
+    filaPonteRodando = false; job.resolve(v); bombearFilaPonte();
+  }, function(e){
+    filaPonteRodando = false; job.reject(e); bombearFilaPonte();
+  });
+}
+function comando(cmd, esperaAck){
+  return enfileirarPonte(0, function(){
+    return comandoDireto(cmd, esperaAck); });
+}
+function pedir(pedido, prio){
+  return enfileirarPonte(typeof prio === "number" ? prio : 1,
+    function(){ return pedirDireto(pedido); });
 }
 function erroTexto(e){
   if (e.message === "ponte-fechada")
@@ -898,9 +933,20 @@ function chips(area){
    roxo com o nome e nova tentativa discreta ao reaparecer.
    Adulto sem PIN ja vem sem icone da TV: nada vaza. */
 var capasMemoria = {}, capasFila = [], capasAtivas = 0,
-    capasOrdem = 0, capasFalhaEm = {};
+    capasOrdem = 0, capasFalhaEm = {}, capasEmVoo = {};
+var NO_APP = params.get("app") === "samsung";
+function capaUrl(url){
+  url = String(url || "").trim().replace(/ /g, "%20");
+  /* No navegador (https) capa http e bloqueada: tenta a
+     mesma em https. No APK mantem o endereco original: o
+     app baixa, salva no celular e serve da memoria. */
+  if (!NO_APP && url.indexOf("http://") === 0)
+    url = "https://" + url.slice(7);
+  return url;
+}
 var CAPAS_POR_VEZ = 4, CAPAS_ESPERA_FALHA = 20000;
 function capaHtml(url){
+  url = capaUrl(url);
   if (!url) return "";
   var pronta = capasMemoria[url] ? ' class="carregada"' : '';
   var src = capasMemoria[url] ? ' src="' + esc(url) + '"' : '';
@@ -923,12 +969,14 @@ function capaDescarregar(){
       continue;
     }
     capasAtivas++;
+    capasEmVoo[job.url] = job;
     (function(job){
       var img = new Image(), feito = false;
       var timer = setTimeout(function(){ terminar(false); }, 12000);
       function terminar(ok){
         if (feito) return; feito = true;
         clearTimeout(timer); capasAtivas--;
+        delete capasEmVoo[job.url];
         if (ok){
           capasMemoria[job.url] = 1;
           delete capasFalhaEm[job.url];
@@ -954,6 +1002,11 @@ function capaEnfileirar(el, prio){
   if (capasMemoria[url]){ capaAplicar(el, url); return; }
   var falha = capasFalhaEm[url];
   if (falha && Date.now() - falha < CAPAS_ESPERA_FALHA) return;
+  if (capasEmVoo[url]){
+    if (capasEmVoo[url].els.indexOf(el) < 0)
+      capasEmVoo[url].els.push(el);
+    return;
+  }
   for (var i = 0; i < capasFila.length; i++){
     if (capasFila[i].url === url){
       if (capasFila[i].els.indexOf(el) < 0) capasFila[i].els.push(el);
@@ -1010,12 +1063,24 @@ function linhaCanal(it){
     '<button class="estrela' + (it.favorito?" on":"") + '" aria-label="Favorito" onclick=\'favorito(' +
     JSON.stringify(it).replace(/'/g,"&#39;") + ',this)\'><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.9l-5.4 2.8 1.1-6.1L3.2 9.4l6.1-.8z"/></svg></button></div>';
 }
+var cartoes = {}, cartaoSeq = 0;
+function tocarCartao(n, area){
+  var it = cartoes[n];
+  if (!it) return;
+  if (it.tipo === "serie")
+    abrirSerie(it, area === "animes" ? "animes" : "series");
+  else tocarItem(it);
+}
 function cartaoCapa(it, area){
-  var acao = it.tipo === "serie"
-    ? 'abrirSerie(' + JSON.stringify(it).replace(/'/g,"&#39;")
-      + (area === "animes" ? ",'animes'" : "") + ')'
-    : 'tocarItem(' + JSON.stringify(it).replace(/'/g,"&#39;") + ')';
-  return '<button class="capa" onclick=\'' + acao + '\'><span class="img">' +
+  var n = ++cartaoSeq;
+  cartoes[n] = it;
+  if (cartaoSeq % 400 === 0){
+    var velhos = Object.keys(cartoes);
+    for (var vi = 0; vi < velhos.length - 300; vi++)
+      delete cartoes[velhos[vi]];
+  }
+  return '<button class="capa" onclick="tocarCartao(' + n
+    + ",'" + (area || "") + '\')"><span class="img">' +
     (it.icone ? capaHtml(it.icone) : "") +
     '<span class="nome">' + esc(it.nome) +
     (it.posMs > 10000 ? '<br><small>Continuar em ' + fmtTempo(it.posMs) + '</small>' : '') +
@@ -1024,8 +1089,8 @@ function cartaoCapa(it, area){
 function desenharSecao(area){
   var s = secoes[area], el = $("pag-"+area);
   if ((area === "series" || area === "animes") && secoes.series.serie
-      && (secoes.series.origemEp || "series") === area
-      && !buscaCatAtiva(area)){ desenharEpisodios(); return; }
+      && (secoes.series.origemEp || "series") === area){
+    desenharEpisodios(); return; }
   var ativo = document.activeElement;
   var focado = ativo && ativo.id === "busca-" + area;
   var posCursor = focado ? ativo.selectionStart : null;
@@ -1476,24 +1541,149 @@ function carregarAnimesAba(reset){
     comecar();
   }).catch(function(){ comecar(); });
 }
+/* Episodios rapido e certinho (v0.6): toque fura a fila
+   de catalogo, cache da serie mostra na hora ao reabrir,
+   temporadas selecionaveis, resto carrega por tras em
+   paginas de 60 sem trocar a temporada escolhida, toque
+   no episodio pelo indice (sem JSON no HTML: nome com
+   aspas nao quebra nem escolhe errado). */
+var episodiosCache = {};
+function temporadaDe(it){
+  var m = String(it.nome || "").match(/^T(\d+)\s+E(\d+)\s*·\s*(.*)$/);
+  return m ? {temp:+m[1], ep:+m[2], titulo:m[3]}
+           : {temp:1, ep:0, titulo:String(it.nome || "")};
+}
+function temporadasDaSerie(s){
+  var vistas = {}, lista = [];
+  (s.episodios || []).forEach(function(it){
+    var t = temporadaDe(it).temp;
+    if (!vistas[t]){ vistas[t] = 1; lista.push(t); }
+  });
+  return lista.sort(function(a,b){ return a-b; });
+}
 function abrirSerie(serie, origem){
-  var s = secoes.series; s.serie = serie; s.origemEp = origem || "series";
-  $("pag-" + s.origemEp).innerHTML = '<div class="estado">Carregando episódios da TV…</div>';
-  pedir({modo:"episodios", serieId:serie.id, nome:serie.nome, icone:serie.icone, adulto:!!serie.adulto, offset:0, limite:60})
-  .then(function(r){ s.episodios = r.itens || []; s.epTotal = r.total || s.episodios.length; desenharEpisodios(); })
-  .catch(function(e){ toast(erroTexto(e)); var o = s.origemEp || "series"; s.serie = null; desenharSecao(o); });
+  var s = secoes.series;
+  s.serie = serie; s.origemEp = origem || "series";
+  s.epErro = "";
+  fecharBusca();
+  if (pagina !== s.origemEp) abrirPag(s.origemEp);
+  var cache = episodiosCache[serie.id];
+  if (cache && cache.episodios.length){
+    s.episodios = cache.episodios; s.epTotal = cache.total;
+    if (!s.epTemporada
+        || temporadasDaSerie(s).indexOf(s.epTemporada) < 0)
+      s.epTemporada = temporadasDaSerie(s)[0] || 1;
+    desenharEpisodios();
+  } else {
+    s.episodios = []; s.epTotal = 0; s.epTemporada = 0;
+    desenharEpisodios();
+  }
+  carregarEpisodios(serie, 0);
+}
+function carregarEpisodios(serie, offset){
+  var s = secoes.series;
+  pedir({modo:"episodios", serieId:serie.id, nome:serie.nome,
+    icone:serie.icone, adulto:!!serie.adulto,
+    offset:offset, limite:60}, 0)
+  .then(function(r){
+    if (s.serie !== serie) return;
+    var itens = r.itens || [];
+    if (!offset){
+      var tinhaCache = (s.episodios || []).length > 0;
+      s.episodios = itens;
+      s.epTotal = r.total || itens.length;
+      if (!tinhaCache || temporadasDaSerie(s)
+          .indexOf(s.epTemporada) < 0){
+        var continuar = null;
+        s.episodios.forEach(function(it){
+          if (!continuar && it.posMs > 10000) continuar = it; });
+        s.epTemporada = continuar
+          ? temporadaDe(continuar).temp
+          : (temporadasDaSerie(s)[0] || 1);
+      }
+    } else {
+      var vistos = {};
+      s.episodios.forEach(function(it){ vistos[it.id] = 1; });
+      itens.forEach(function(it){
+        if (!vistos[it.id]) s.episodios.push(it); });
+      s.epTotal = r.total || s.epTotal;
+    }
+    episodiosCache[serie.id] =
+      {episodios:s.episodios, total:s.epTotal};
+    desenharEpisodios();
+    if (s.episodios.length < s.epTotal && itens.length)
+      carregarEpisodios(serie, s.episodios.length);
+  })
+  .catch(function(e){
+    if (s.serie !== serie) return;
+    if (!(s.episodios || []).length){
+      s.epErro = erroTexto(e); desenharEpisodios();
+    }
+  });
+}
+function selecionarTemporada(t){
+  secoes.series.epTemporada = t;
+  desenharEpisodios();
+  window.scrollTo(0,0);
+}
+function voltarEpisodios(){
+  var s = secoes.series, origem = s.origemEp || "series";
+  s.serie = null; s.epErro = "";
+  desenharSecao(origem);
+}
+function tocarEpisodio(idx){
+  var it = (secoes.series.episodios || [])[idx];
+  if (it) tocarItem(it);
 }
 function desenharEpisodios(){
   var s = secoes.series, origem = s.origemEp || "series";
+  if (!s.serie) return;
+  var rolagem = window.scrollY || 0;
+  var temps = temporadasDaSerie(s);
+  if (temps.length && temps.indexOf(s.epTemporada) < 0)
+    s.epTemporada = temps[0];
+  var chipsTemp = temps.length > 1
+    ? '<div class="cats">' + temps.map(function(t){
+        return '<button class="chip'
+          + (t === s.epTemporada ? " on" : "")
+          + '" onclick="selecionarTemporada(' + t
+          + ')">Temporada ' + t + '</button>';
+      }).join("") + '</div>' : "";
+  var corpo;
+  if (s.epErro && !(s.episodios || []).length)
+    corpo = '<div class="estado">' + esc(s.epErro)
+      + '<br><br><button class="mais" onclick="abrirSerie('
+      + 'secoes.series.serie,\'' + origem
+      + '\')">Tentar de novo</button></div>';
+  else if (!(s.episodios || []).length)
+    corpo = '<div class="estado">Carregando episódios da TV…</div>';
+  else {
+    var linhas = "";
+    s.episodios.forEach(function(it, idx){
+      var d = temporadaDe(it);
+      if (temps.length > 1 && d.temp !== s.epTemporada) return;
+      linhas += '<div class="linha"><button class="canal" '
+        + 'onclick="tocarEpisodio(' + idx + ')">'
+        + '<span class="ep-num">'
+        + (d.ep ? "E" + d.ep : "▶") + '</span>'
+        + '<span class="nome">' + esc(d.titulo)
+        + (it.posMs > 10000
+          ? '<br><small>Continuar em ' + fmtTempo(it.posMs)
+            + '</small>' : '')
+        + '</span></button></div>';
+    });
+    corpo = '<div class="lista">' + linhas + '</div>'
+      + (s.episodios.length < s.epTotal
+        ? '<div class="estado" style="padding:16px">'
+          + 'Carregando mais episódios…</div>' : "");
+  }
   $("pag-" + origem).innerHTML =
-    '<button class="voltar" onclick="secoes.series.serie=null;desenharSecao(\'' + origem + '\')"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6L4 12l5 6M4 12h11a5 5 0 0 1 0 10h-3"/></svg> ' + (origem === "animes" ? "Animes" : "Séries") + '</button>' +
-    '<h2 style="margin:4px 0 14px">' + esc(s.serie.nome) + '</h2>' +
-    ((s.episodios||[]).length
-      ? '<div class="lista">' + s.episodios.map(function(it){
-          return '<div class="linha"><button class="canal" onclick=\'tocarItem(' +
-            JSON.stringify(it).replace(/'/g,"&#39;") + ')\'><span class="nome">' + esc(it.nome) + '</span></button></div>';
-        }).join("") + '</div>'
-      : '<div class="estado">Nenhum episódio aqui.</div>');
+    '<button class="voltar" onclick="voltarEpisodios()">'
+    + '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6L4 12l5 6M4 12h11a5 5 0 0 1 0 10h-3"/></svg> '
+    + (origem === "animes" ? "Animes" : "Séries") + '</button>'
+    + '<h2 style="margin:4px 0 14px">' + esc(s.serie.nome)
+    + '</h2>' + chipsTemp + corpo;
+  if (rolagem) window.scrollTo(0, rolagem);
 }
 function tocarItem(it){
   toast("Enviando para a TV…");
